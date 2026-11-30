@@ -1,0 +1,11 @@
+parameters:
+  level: 10
+  tmpDir: .phpstan-cache
+  paths:
+    - private/src
+    - database
+  excludePaths:
+    - private/storage/*
+    - release/*
+  checkExplicitMixed: true
+  reportUnmatchedIgnoredErrors: true

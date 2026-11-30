@@ -1,0 +1,13 @@
+# Shared Web Template - Agent Rules
+
+- Canonical repository: https://github.com/mehmetekinci21/shared-web-template.git
+- Stack profile: `shared-web`
+- Runtime: PHP 8.5+, MySQL 8.4+, semantic HTML5, modern CSS, Vanilla JavaScript ES2026+, Light DOM Web Components.
+- Every PHP file begins with `declare(strict_types=1);`.
+- Use PDO prepared statements. Never concatenate untrusted SQL values.
+- Keep `public/` browser-accessible and `private/` outside direct web access.
+- Use only native browser APIs and the project-wide esbuild binary. Do not add frameworks or project Node dependencies.
+- Migrations are immutable, ordered, and checksum tracked. Seed core data idempotently.
+- Preserve TR, EN, KU-KMR, KU-ZZA, KU-CKB and LTR/RTL behavior.
+- Keep API responses in the `{ ok, data, meta, error }` contract.
+- Never commit `.env`, credentials, API keys, private uploads, logs, backups or real KVKK data.
