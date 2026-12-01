@@ -25,6 +25,7 @@ This skill defines the backend data foundation, schema versioning, seeding rules
   * `0005_create_posts_events_cards_and_forms.sql`
   * `0006_create_revisions_audit_logs_and_redirects.sql`
   * `0007_convert_collation_to_utf8mb4_0900_ai_ci.sql`
+  * `0008_create_core_seed_ledger.sql`
 * Never edit an already-applied migration file in production; always create a new numbered migration file for subsequent schema changes.
 
 ### Approved Collation Conversion (`0007`)
@@ -34,6 +35,12 @@ This skill defines the backend data foundation, schema versioning, seeding rules
 * Before conversion, require the migration connection's MySQL 8.4+ version and exact target-schema grants; immediately before `0007`, verify its approved fingerprint, the exact table inventory, and that every application table is empty (the migration ledger may contain the `0001`–`0006` records). Quiesce non-runner writers for the full check-and-convert window because `GET_LOCK` only serializes migration runners.
 * Disable `FOREIGN_KEY_CHECKS` for conversion, convert parent tables before dependents, and re-enable checks at the end. MySQL DDL may partially apply: on any failure, stop for manual inspection. Do not retry, drop the schema, or claim rollback.
 * The selected collation is supported here only on MySQL 8.4+. MariaDB compatibility is not approved unless a separate decision explicitly approves and specifies it.
+
+### Forward Migration `0008` — Core Seed Ledger
+
+* `0008_create_core_seed_ledger.sql` adds the InnoDB `core_seed_ledger` table with a version key, raw-source SHA-256 checksum, and application timestamp. It is additive after `0007`; it does not change `0007`'s filename, fingerprint, fixed `shared_web_template_dev` target, or 34-table conversion guard.
+* Keep `0001`–`0007` immutable. The migration runner remains restricted to its existing approved target; the disposable integration schema is not an allowed migration target.
+* Current local status: `0001`–`0008` and core seed version `0001` are applied to `shared_web_template_dev`; demo seed remains unrun.
 
 ### `schema_migrations` Table Contract
 
@@ -68,12 +75,15 @@ This skill defines the backend data foundation, schema versioning, seeding rules
 
 ## 3. Seed Requirements and Execution Gate (`core` vs. `demo`)
 
-The rules below define the required future behavior; they do not assert that the current seed implementation satisfies it. Decision 0002 and `docs/TASKS.md` defer execution until focused tests prove idempotency and preservation of administrator customizations.
+The rules below define the seed contract. Migration `0008` supplies the version/checksum ledger. Core seed version `0001` has passed the focused unit and disposable MySQL integration gates and was separately approved and applied once; future versions remain gated on their own tests and approval.
 
-### Core Seed (`core_seed.php`) — Required Behavior; Execution Deferred
+### Core Seed (`core_seed.php`) — Required Behavior; Version 0001 Applied Once
 
-* **Natural Keys & Non-Destructive Inserts:** Match records via `UNIQUE` natural keys (`code`, `permission_key`, `slug`, `setting_key`, `menu_key`, `doc_slug`) using `INSERT IGNORE` or existence checks.
-* **Preserve Admin Customizations:** Re-running `core` seed must never overwrite titles, menu orders, active/inactive toggles, site settings, legal copy, or user passwords edited in the CMS.
+* **Natural Keys & Non-Destructive Inserts:** Insert defaults only when their unique natural keys are absent. Existing language, role, permission, setting, menu, translation, and relationship rows are never updated by a seed run.
+* **Preserve Admin Customizations:** Preserve existing administrator-edited metadata, menu state, labels, translations, active/inactive toggles, settings, legal copy, and user credentials.
+* **Version and Checksum Ledger:** Record each successful core-seed version and SHA-256 checksum covering that version ID, class, ordered source-file names and raw implementation bytes in `core_seed_ledger`. Dispatcher behavior and every applied registry entry/file are immutable. Append new version entries for defaults; a runner-protocol change requires a separate versioned implementation included in the new version's source files, while old dispatch behavior remains unchanged. A future appended version does not enter earlier version checksums. A matching applied version is skipped and never replayed. A changed source for an applied version, malformed/unknown ledger row, or transaction/lock failure fails explicitly.
+* **Atomicity and Serialization:** Acquire a dedicated MySQL advisory lock before opening the transaction. Apply pending versions and their ledger records atomically; roll back and surface failures. Release the lock after success or failure and report an unconfirmed release.
+* **Root Menu Ownership:** Never delete or recreate the `/` root item. Preserve a single existing candidate, including its ID, children, and translations; insert one only when none exists. Multiple root candidates are ambiguous and fail without deleting existing data. Insert missing menu translations only; never update an existing label.
 * **Required Core Seed Data:**
   1. **Languages & Dialects:** Core records (`is_core = 1`) for `tr` (`ltr`), `en` (`ltr`), and `ku` dialects (`ku-kmr` Kurmanci `ltr`, `ku-zza` Zazaki `ltr`, `ku-ckb` Sorani `rtl`), plus CMS-manageable optional language templates (`de`, `fr`, `ru`, `es`, `ar` with `text_dir = 'rtl'`, initially `is_active = 0`).
   2. **Roles & Permissions:** Hierarchy levels `viewer` (10), `author` (20), `editor` (30), `moderator` (40), `admin` (60), `super_admin` (80), `system_admin` (100) and granular permission keys (`content.read`, `content.write`, `content.publish`, `content.soft_delete`, `content.hard_delete`, `media.upload`, `menu.manage`, `form.manage`, `users.manage`, `roles.assign`, `legal.manage`, `settings.manage`, `audit.read`, `system.maintenance`).
@@ -81,6 +91,10 @@ The rules below define the required future behavior; they do not assert that the
   4. **Default CMS Sidecar & Site Menus:** `cms_sidecar`, `navbar`, `footer`, and `contact_bar` skeletons linked to permission keys.
   5. **Legal & KVKK Skeletons:** Version `1` draft records (`is_placeholder = 1`) for `kvkk_notice`, `explicit_consent`, `cookie_policy`, `terms`, and `legal_impressum`.
   6. **Initial Admin Account:** Created only if no `system_admin`/`super_admin` exists or configured bootstrap email is absent, hashed with `password_hash(..., PASSWORD_ARGON2ID)` (or `PASSWORD_DEFAULT`) and flagged with `must_change_password = 1`.
+
+The bounded current implementation applies the repository's existing language/RBAC/settings/primary-navigation/translation defaults. The broader catalog above remains a target contract and is not implied by this slice.
+
+`scripts/prepare-core-seed-test.php` is the parent-run fixture bootstrap. It requires loopback, `DB_NAME=shared_web_template_dev`, the exact pre-created empty target `shared_web_template_seed_test`, a verified empty application-data source with exact migrations `0001`–`0007`, and the unchanged `0007` checksum. It reads source table definitions only, copies no app rows, carries only migration-ledger rows `0001`–`0006`, and applies the exact `0008` SQL only to the test schema; it never creates or drops a schema and never executes `0007` there. The integration schema has exactly migration history `0001`–`0006` plus `0008`, with `0007` explicitly absent. `tests/Integration/core-seed.php` enforces loopback and exact test schema, then cleans only seed fixtures. This verification completed before core seed version `0001` was applied; because the current development schema now contains core defaults, do not rerun fixture preparation against it. Never target `shared_web_template_dev` with the integration test. The migration runner's approved-target guard is unchanged.
 
 ### Demo Seed (`demo_seed.php`) — Explicitly Approved QA Use Only
 
@@ -141,8 +155,9 @@ The rules below define the required future behavior; they do not assert that the
 
 | Module / Table Group | Type | Responsibilities |
 | :--- | :--- | :--- |
-| `schema_migrations` & `MigrationRunner` | DB + PHP 8.5 | Sequential `0001`–`0007` execution, `GET_LOCK` concurrency lock, SHA-256 checksum verification, CLI & web trigger |
-| `CoreSeeder` & `DemoSeeder` | PHP 8.5 | Required idempotent seed behavior is not yet verified; execution is deferred pending focused tests and approval. Demo records require an explicitly approved QA target. |
+| `schema_migrations` & `MigrationRunner` | DB + PHP 8.5 | Sequential `0001`–`0008` execution; migration `0007` retains its fixed-target guard; migration lock and SHA-256 verification |
+| `core_seed_ledger` & `CoreSeeder` | DB + PHP 8.5 | Per-version SHA-256 ledger, transaction/advisory lock, non-destructive natural-key inserts, explicit checksum and menu-ambiguity failures |
+| `DemoSeeder` | PHP 8.5 | Existing opt-in behavior; demo records require an explicitly approved QA target and are not run by default |
 | `languages` & `i18n_translations` | MySQL 8.4 | `TR`, `EN`, `KU` (`kmr`, `zza`, `ckb`) + dynamic languages (`DE`, `FR`, `RU`, `ES`, `AR`), `ltr`/`rtl`, cycle-safe fallback chain |
 | `roles`, `permissions`, `users`, `user_sessions` | MySQL + PHP | Hierarchical RBAC, session token hashes, login lockout, password change enforcement |
 | `pages`, `page_translations`, `page_blocks` | MySQL + PHP | Localized pages, SEO meta, ordered/scheduled/device-aware page blocks |
@@ -155,7 +170,7 @@ The rules below define the required future behavior; they do not assert that the
 ## 8. Edge Cases & Verification Checklist
 
 * **Migration Tampering:** Modify a byte in an already-applied `000x_*.sql` file and verify the runner halts with `CHECKSUM_MISMATCH`.
-* **Idempotent Seeding:** Add focused tests for duplicate prevention and administrator customization preservation. Do not execute the current `core_seed.php` until those tests pass and execution is approved.
+* **Idempotent Seeding:** Unit tests cover insert-only SQL, a completed-version no-op, source checksum mismatch, and ambiguity rollback. The disposable MySQL integration test verifies real row preservation/removal behavior, menu identity/children/translations, duplicates, first run, and ambiguity. Run `tests/Integration/core-seed.php` only against its exact disposable loopback schema after review; do not execute the seed against any other database or treat coverage as execution approval.
 * **Fallback Cycle Protection:** Temporarily point two locales' `fallback_code` at each other and verify the resolver terminates cleanly using the visited-set guard.
 * **Privilege Boundary Test:** Attempt as `Admin` (level 60) to edit a `SuperAdmin` (level 80) or grant `system.maintenance`; verify server-side `403` rejection and `audit_logs` entry.
 * **Soft-Delete Isolation:** Soft-delete a page, post, or form and verify public endpoints exclude it immediately while privileged CMS views can still inspect or restore it.

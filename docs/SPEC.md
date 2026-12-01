@@ -1,6 +1,6 @@
 # Shared-Web Genel CMS Temeli — Ürün ve İlk Dilim Şartnamesi
 
-- **Durum:** Milestone 1 planı onaylandı; HTTP çekirdeği GitHub'a gönderildi; PDO/migration runner DB bağlantısı olmadan uygulandı ve doğrulandı; migration/seed çalıştırılmadı
+- **Durum:** Milestone 1 planı onaylandı; HTTP çekirdeği GitHub'a gönderildi; migration `0001`–`0008` yerel geliştirme şemasında uygulandı; core seed sürüm `0001` odaklı testler ve ayrı çalıştırma onayından sonra bir kez uygulandı; demo seed çalıştırılmadı
 - **Tarih:** 2026-12-01
 - **Profil:** `shared-web`
 - **Kaynak:** `AGENTS.md`, `AGENT_PLAYBOOK.md`, kabul edilmiş mimari kararlar ve ilgili `skills/` sözleşmeleri
@@ -55,8 +55,8 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 #### Dilim 2: Yalnız yerel geliştirme veritabanı ve migration runner
 
 - MySQL 8.4+ yerel geliştirme ortamına bağlanan, PDO prepared statements kullanan PHP `Database` temeli.
-- Onaylanan hedef `shared_web_template_dev` adında yeni/boş ve yalnız yerel şemadır. Plan onayı gelmeden bağlantı/DDL çalıştırılmaz; hedef zaten varsa veya boşluğu doğrulanamıyorsa durulur.
-- Önce migration sırası, checksum ve güvenli hata akışı için DB bağlantısı gerektirmeyen testler; ardından yalnız onaylı yerel geliştirme şemasında migration `0001`–`0007` uygulama/doğrulaması. Sahip yerel çalıştırmaya izin verdi; migration hesabının yalnız hedef şemaya yetkili olması ve salt-okunur preflight'ın tamamen geçmesi zorunludur.
+- Onaylanan yerel hedef `shared_web_template_dev` şemasıdır. Migration `0001`–`0008` burada uygulanmış ve checksum'ları doğrulanmıştır. Core seed sürüm `0001` ayrı onayla bir kez çalıştırılmıştır; demo seed çalıştırılmamıştır.
+- Migration sırası, checksum ve güvenli hata akışı önce DB bağlantısı gerektirmeyen testlerle doğrulandı; migration `0001`–`0007` ardından onaylı yerel şemada, `0008` ise daha sonraki ayrı onayla uygulandı. Her DDL öncesi migration hesabının kapsamı ve salt-okunur preflight doğrulanmalıdır.
 - Uygulanmış migration checksum uyuşmazlığı, dosya sıra boşluğu, beklenmeyen ledger durumu veya yarım kalmış DDL saptanırsa otomatik devam/tekrar yerine açık hata ve operatör incelemesi.
 - Root yalnızca yerel şema/hesap hazırlığında gerekirse kullanılabilir; PHP uygulaması root kullanmaz. Migration ve runtime hesapları şema kapsamlı, ayrı ve en az yetkili olmalıdır.
 - Sırlar yalnız süreç ortamından veya gitignore kapsamındaki yerel yapılandırmadan sağlanır; komut satırı argümanlarına, loglara, kaynak koda veya release'e yazılmaz.
@@ -64,17 +64,19 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 
 #### Dilim 3: Core seed idempotency ve şema sözleşmesi
 
-- Önce mevcut `core_seed.php` için çoğaltma ve özelleştirme koruması testleri yazılır; mevcut uygulamanın bu testleri geçmediği doğrulanırsa seed düzeltmesi ayrı, odaklı değişiklik olarak yapılır.
-- `core_seed.php` yalnız testlerle idempotency ve mevcut yönetici özelleştirmelerini koruduğu gösterildikten sonra yeni, onaylı yerel şemada çalıştırılır.
+- Seed kaynakları doğal anahtarlarla yalnız eksik satırları ekler; başarıyla uygulanmış sürüm `core_seed_ledger` içinde SHA-256 ile kaydedilir. Checksum, her sürümün kimliğini, sınıfını, sıralı kaynak dosyası adlarını ve ham içeriklerini kapsar; dispatcher ve uygulanmış sürüm manifestleri değişmez, yeni sürümler eklenir. Her sürüm atomik transaction ve ayrı MySQL advisory lock altında uygulanır; uygulanmış kaynak değişikliği ve belirsiz birden fazla `/` menü adayı açıkça hata verir.
+- Mevcut tek `/` menü adayı, kimliği, çocukları ve çevirileriyle korunur; aday yoksa eklenir. Mevcut menü etiketleri, çeviriler, dil/rol/izin metaverisi, ayarlar ve RBAC atamaları güncellenmez. Yeni varsayılanlar yeni, eklemeli bir seed sürümü gerektirir.
+- Unit testler bu davranışların çekirdek SQL/transaction katmanını kapsar. `scripts/prepare-core-seed-test.php`, önceden oluşturulmuş boş `shared_web_template_seed_test` şemasını hazırlar: loopback `shared_web_template_dev` kaynağının tam migration `0001`–`0007` geçmişini ve boş uygulama tablolarını doğrular; yalnız tablo yapısını kopyalar, yalnız ledger `0001`–`0006` satırlarını taşır, sabit hedefli `0007` kaydını taşımaz/çalıştırmaz ve tam `0008` SQL'ini yalnız test şemasında uygular. `tests/Integration/core-seed.php` yalnız loopback test şemasında çalışır ve tam `0001`–`0006` + `0008` geçmişini, `0007` yokluğunu zorunlu kılar. Bu fixture ve entegrasyon testi, ana şema boşken başarıyla tamamlandı; test şeması/grant sonradan kaldırıldı. Ana şema artık seed verisi içerdiğinden helper mevcut `shared_web_template_dev` üzerinde tekrar çalıştırılmamalıdır.
+- `core_seed.php` ancak odaklı unit ve disposable MySQL entegrasyon testleri geçtikten ve ayrı çalıştırma onayı alındıktan sonra çalıştırılabilir. Bu özgün dilimin kapsamı ana şemada seed çalıştırmayı içermiyordu; sonraki ayrı uygulama görevi ve onayı `docs/TASKS.md` içinde kayıtlıdır.
 - `demo_seed.php` varsayılan olarak çalıştırılmaz; temizleme/retention akışı ayrıca onaylanır.
-- Mevcut `0001`–`0006` migration dosyaları değiştirilmez. Skill sözleşmeleriyle mevcut tablo/alan farklılıkları, bağımlı CMS servisleri yazılmadan önce ayrı veri modeli kararıyla çözülür; gerekirse ileri yönlü yeni numaralı migration kullanılır.
+- Mevcut `0001`–`0007` migration dosyaları değiştirilmez. Skill sözleşmeleriyle mevcut tablo/alan farklılıkları, bağımlı CMS servisleri yazılmadan önce ayrı veri modeli kararıyla çözülür; gerekirse ileri yönlü yeni numaralı migration kullanılır.
 
 #### Onaylı MySQL collation dilimi
 
 - Kanonik collation `utf8mb4_0900_ai_ci` ve hedef gereksinimi MySQL 8.4+’tır; bu collation için MariaDB uyumluluğu ayrı bir karar olmadan onaylı değildir.
-- Migration `0001`–`0006` byte-for-byte immutable kalır. Yeni `0007`, yalnız sabit yerel `shared_web_template_dev` şemasının varsayılanını değiştirir ve bu altı migration'ın bildirdiği tam 34 tabloyu (ledger `schema_migrations` dahil) parent-first dönüştürür.
+- Migration `0001`–`0006` byte-for-byte immutable kalır. Sabit hedefli migration `0007`, `shared_web_template_dev` şemasının varsayılanını değiştirir ve bu altı migration'ın bildirdiği tam 34 tabloyu (ledger `schema_migrations` dahil) parent-first dönüştürür; onaylı ana şemada uygulanmıştır ve hiçbir zaman test şemasına uygulanmaz.
 - Dönüşüm boyunca `FOREIGN_KEY_CHECKS` kapatılır ve başarılı dönüşüm sonunda tekrar açılır. DDL kısmi kalırsa manuel inceleme gerekir; migration tekrar çalıştırılmaz, şema drop edilmez ve otomatik rollback varsayılmaz.
-- Bu kod dilimi bir DB bağlantısı veya DDL çalıştırması gerçekleştirmedi. Yerel migration çalıştırma izni verilmiş olsa da migration hesabında hedef dışı grant bulunduğundan DDL şu anda engellidir. Kod doğrulaması unit test, PHP lint ve PHPStan ile yapılır.
+- Migration `0007`, onaylı `shared_web_template_dev` şemasında sabit hedef/hash kontrolüyle uygulandı. İleri migration `0008` yalnız `core_seed_ledger` tablosunu ekledi; `0001`–`0007` ve `0007`'nin koruması değişmedi. Core seed sürüm `0001`, entegrasyon doğrulamasından ve ayrı çalıştırma onayından sonra bir kez uygulandı.
 
 ### İlk dilim dışı
 
@@ -95,7 +97,7 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 6. Otomatik testler kabul ölçütlerindeki normal ve hata yollarını doğrular; yerel PHP sunucusu üzerinden smoke testi uç noktayı ve yanıt zarfını doğrular.
 7. `public/`–`private/` sınırı ve mevcut `shared-web` kuralları korunur; bağımlılık manifesti veya runtime paketi eklenmez.
 8. HTTP dilimi hiçbir DB'ye bağlanmadan doğrulanır; DB dilimi yalnızca ayrıca adı onaylanmış yerel geliştirme şemasında çalışır.
-9. Yerel DB testleri migration sırası/checksum ve core seed idempotency/özelleştirme korumasını doğrular; core seed idempotency testleri geçmeden çalıştırılmaz.
+9. Unit testler seed idempotency, yönetici özelleştirmesi, ledger checksum/versiyon ve belirsiz menü hatasını kapsar; MySQL entegrasyonu yalnız loopback `shared_web_template_seed_test` şemasında çalışır. Ana geliştirme şemasındaki seed, ancak bu testler ve ayrı çalıştırma onayı sonrasında uygulanır; mevcut `0001` sürümü onayla bir kez çalıştırılmıştır.
 10. Hiçbir sır komuta, loga, kaynak koda veya commit'e eklenmez; uygulama DB bağlantısı root kullanmaz.
 11. Uygulanmış migration dosyaları değişmez; şema/skill farkları yeni CMS kodundan önce ayrı veri modeli kararı ve gerekirse ileri migration ile çözülür.
 
@@ -105,7 +107,7 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 - Bozuk JSON, beklenmeyen içerik türü, bilinmeyen yol ve metot uyuşmazlığı belirgin, tutarlı HTTP hata yanıtı üretir.
 - Genel hata sınırı dahili hata ayrıntılarını istemciye yansıtmaz; tam tanılama yalnızca güvenli sunucu loglama tasarımı onaylandıktan sonra eklenir.
 - Health yanıtı dağıtım topolojisi veya bileşenlerin varlığı hakkında bilgi vermez.
-- İlk HTTP diliminde kalıcı veri ve kişisel veri işleme yoktur. Yerel DB dilimlerinde kişisel/KVKK verisi kullanılmaz; core seed yalnız idempotency testleri geçtikten sonra sentetik temel kayıtları kurar.
+- İlk HTTP diliminde kalıcı veri ve kişisel veri işleme yoktur. Yerel DB dilimlerinde kişisel/KVKK verisi kullanılmaz. Seed kaynak kodu kendi başına DB bağlantısı açmaz; core seed sürüm `0001` daha sonra testler geçip ayrı onay verildikten sonra yerel şemaya uygulandı.
 - Mevcut veritabanı adıyla çakışma veya bağlantının yerel hedef olduğunun kanıtlanamaması halinde işlem başlamadan durur.
 
 ## 6. Profil ve değişmez kısıtlar
@@ -127,7 +129,7 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 
 ## 8. Açık kararlar
 
-- `shared_web_template_dev` yalnız yeni/boş yerel şema olarak onaylandı; yerel bağlantı ucu ve gerekli hesap grant'leri uygulama planında doğrulanmalıdır.
+- `shared_web_template_dev` onaylı yerel şemadır; `0001`–`0008` uygulanmış, core seed sürüm `0001` bir kez çalıştırılmış ve demo seed çalıştırılmamıştır. Fixture helper boş kaynak gerektirdiği için mevcut seed'li şemada tekrar çalıştırılmamalıdır.
 - Provisioning, migration ve runtime hesap ayrımı ile minimum yetki listesi plan aşamasında netleştirilmelidir; sohbet içinde paylaşılan parola kullanılmamalı ve sahibi tarafından yenilenmelidir.
 - Migration/skill tablo-alan uyuşmazlıkları bağımlı CMS kodundan önce incelenip yeni forward migration gerekip gerekmediği karara bağlanmalıdır.
 - Git çalışma dalı ve mevcut bekleyen yerleşim değişikliklerinin commit kapsamı plan onayından önce netleştirilmelidir; mevcut çalışma ağacı `main` dalında değişiklikler içeriyor.

@@ -44,17 +44,23 @@ required_paths=(
   "database/migrations/0005_create_posts_events_cards_and_forms.sql"
   "database/migrations/0006_create_revisions_audit_logs_and_redirects.sql"
   "database/migrations/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql"
+  "database/migrations/0008_create_core_seed_ledger.sql"
   "docs/decisions/0004-mysql84-utf8mb4-collation.md"
+  "docs/decisions/0005-core-seed-safety-and-disposable-test-fixture.md"
   "database/seeds/0001_seed_languages_and_rbac.php"
   "database/seeds/0002_seed_settings_menus_and_translations.php"
+  "database/seeds/0001_seed_version.php"
   "database/seeds/core_seed.php"
   "database/seeds/demo_seed.php"
   "scripts/scaffold.sh"
   "scripts/services.sh"
   "scripts/build.sh"
   "scripts/audit.sh"
+  "scripts/prepare-core-seed-test.php"
   "tests/Unit"
   "tests/Integration"
+  "tests/Integration/CoreSeedTestSchema.php"
+  "tests/Integration/core-seed.php"
   "tests/Smoke"
   "release/.gitkeep"
   "public"
@@ -122,7 +128,7 @@ if command -v php >/dev/null 2>&1; then
     if ! grep -q "declare(strict_types=1);" "$php_file"; then
       log_err "strict_types=1 eksik: $php_file"
     fi
-  done < <(find "${PROJECT_ROOT}/public" "${PROJECT_ROOT}/private/src" "${PROJECT_ROOT}/private/cron" "${PROJECT_ROOT}/private/templates" "${PROJECT_ROOT}/database" -type f -name "*.php" -print0 2>/dev/null)
+  done < <(find "${PROJECT_ROOT}/public" "${PROJECT_ROOT}/private/src" "${PROJECT_ROOT}/private/cron" "${PROJECT_ROOT}/private/templates" "${PROJECT_ROOT}/database" "${PROJECT_ROOT}/scripts" "${PROJECT_ROOT}/tests" -type f -name "*.php" -print0 2>/dev/null)
   log_ok "PHP lint ve strict_types kontrolu tamamlandi."
 else
   log_err "PHP komutu bulunamadi; zorunlu PHP denetimleri calistirilamadi."

@@ -61,8 +61,10 @@ The `backend/` and `frontend/` roots are intentionally not used as parallel sour
 
 ### Named source files
 
-- Migrations are ordered `database/migrations/0001_...sql` through `0007_...sql`; `0001`–`0006` remain immutable. `0007` converts only the fixed local schema `shared_web_template_dev` to the canonical MySQL 8.4+ collation; it is not a derived-project bootstrap migration.
-- Seed entrypoints are `database/seeds/core_seed.php` and `database/seeds/demo_seed.php`; their ordered implementation files are `0001_seed_languages_and_rbac.php` and `0002_seed_settings_menus_and_translations.php`. Do not run `core_seed.php` until focused tests prove idempotency and preservation of administrator customizations; `demo_seed.php` is not run by default.
+- Migrations are ordered `database/migrations/0001_...sql` through `0008_...sql`; `0001`–`0007` remain immutable. `0007` retains its fixed-target guard for `shared_web_template_dev`; `0008` adds the versioned core-seed checksum ledger and does not broaden that guard.
+- Seed sources are `database/seeds/core_seed.php`, the versioned `0001_seed_version.php` implementation, `0001_seed_languages_and_rbac.php` and `0002_seed_settings_menus_and_translations.php`, plus the opt-in `demo_seed.php`. Core seed tests must prove non-destructive natural-key behavior, menu preservation, atomicity and source-checksum handling before seed execution is separately approved. Never run `demo_seed.php` by default.
+- `scripts/prepare-core-seed-test.php` is the parent-run, loopback-only fixture bootstrap. With `APP_ENV=local` and `DB_NAME=shared_web_template_dev`, it verifies the source has exactly migrations `0001`–`0007`, matches the immutable `0007` fingerprint, has no application rows, and has the expected table inventory. It requires the exact test schema `shared_web_template_seed_test` to have been separately created and be entirely empty. It reads `SHOW CREATE TABLE` definitions from the source, copies no application data, copies only ledger rows `0001`–`0006`, never copies/runs `0007`, applies the exact `0008` SQL only to the test schema, and records `0008`. It never creates or drops a schema. DDL failure can leave partial test objects; stop for inspection rather than rerunning or cleaning automatically.
+- To prepare the fixture, run `php scripts/prepare-core-seed-test.php` with process environment set to the source schema; then change only `DB_NAME` to `shared_web_template_seed_test` and run `php tests/Integration/core-seed.php`. Keep all credentials in the process environment. The integration entrypoint requires exactly history `0001`–`0006` plus `0008` and explicitly rejects `0007`; it removes only its seed fixtures after a test run. Neither script may target any schema other than its fixed source/target pair. The migration runner's approved-target guard is unchanged.
 - The four root automation entrypoints are `scripts/scaffold.sh`, `scripts/services.sh`, `scripts/build.sh`, and `scripts/audit.sh`.
 - The eight authoritative module specifications are the `SKILL.md` files under `skills/`; their exact reading order is listed in `AGENT_PLAYBOOK.md`.
 - The repository-access rule is `docs/agent-rules/AGENT_REPO_ACCESS.md`; accepted architecture decisions live in `docs/decisions/`.
@@ -74,7 +76,10 @@ The `backend/` and `frontend/` roots are intentionally not used as parallel sour
 ./scripts/services.sh check
 ./scripts/audit.sh
 ./scripts/build.sh --prod --public-dir html_public
+php tests/Unit/run.php
 ```
+
+The MySQL integration entrypoint is intentionally separate. The parent must create the exact empty disposable `shared_web_template_seed_test` schema before running the guarded fixture bootstrap; the bootstrap does not provision or drop the database and is not run by the general audit. It also requires `shared_web_template_dev` to be empty of application data. This fixture was tested before core seeding; do not rerun it against the now-seeded development schema. Migrations `0001`–`0008` are applied to `shared_web_template_dev`; core seed version `0001` was run once after passing its test gate and receiving separate approval. The demo seed has not run.
 
 PHP files use `declare(strict_types=1);`; SQL uses PDO prepared statements at runtime. PHPStan level 10 is configured in `phpstan.neon.dist`. The project has no Node project dependencies or frontend framework; use native browser APIs and an optional standalone esbuild binary.
 

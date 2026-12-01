@@ -12,12 +12,20 @@ use App\Database\MigrationConnection;
 use App\Database\MigrationException;
 use App\Database\MigrationRunner;
 use App\Database\PdoMigrationConnection;
+use SharedWebTemplate\Seeds\CoreSeeder;
+use SharedWebTemplate\Seeds\SeedException;
+use SharedWebTemplate\Seeds\SeedLock;
+use Tests\Integration\CoreSeedTestSchema;
 
 require_once dirname(__DIR__, 2) . '/private/src/Core/Request.php';
 require_once dirname(__DIR__, 2) . '/private/src/Core/Response.php';
 require_once dirname(__DIR__, 2) . '/private/src/Core/Router.php';
 require_once dirname(__DIR__, 2) . '/private/src/Core/Database.php';
 require_once dirname(__DIR__, 2) . '/private/src/Database/MigrationRunner.php';
+require_once dirname(__DIR__, 2) . '/database/seeds/core_seed.php';
+require_once dirname(__DIR__, 2) . '/database/seeds/0001_seed_languages_and_rbac.php';
+require_once dirname(__DIR__, 2) . '/database/seeds/0002_seed_settings_menus_and_translations.php';
+require_once dirname(__DIR__) . '/Integration/CoreSeedTestSchema.php';
 
 /** @throws RuntimeException */
 function check(bool $condition, string $message): void
@@ -394,6 +402,114 @@ $tests[] = ['Migration CLI fails closed without environment configuration', stat
         'The migration CLI must return a generic credential-safe failure.',
     );
 }];
+$tests[] = ['Core seed integration rejects the main schema and non-loopback hosts before connecting', static function (): void {
+    $projectRoot = dirname(__DIR__, 2);
+    foreach (
+        [
+            [
+                'DB_HOST' => '127.0.0.1',
+                'DB_NAME' => 'shared_web_template_dev',
+            ],
+            [
+                'DB_HOST' => '192.0.2.10',
+                'DB_NAME' => 'shared_web_template_seed_test',
+            ],
+        ] as $target
+    ) {
+        $environment = [
+            'APP_ENV' => 'local',
+            'DB_HOST' => $target['DB_HOST'],
+            'DB_PORT' => '3306',
+            'DB_NAME' => $target['DB_NAME'],
+            'DB_USER' => 'test_user',
+            'DB_PASS' => 'unit-test-placeholder',
+            'DB_CHARSET' => 'utf8mb4',
+            'DB_COLLATION' => DatabaseConfiguration::REQUIRED_COLLATION,
+        ];
+        $process = proc_open(
+            [PHP_BINARY, $projectRoot . '/tests/Integration/core-seed.php'],
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes,
+            $projectRoot,
+            $environment,
+        );
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to start the isolated seed integration guard check.');
+        }
+
+        fclose($pipes[0]);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+
+        same(1, $exitCode, 'Unsafe integration targets must be rejected before connecting.');
+        same('', $stdout, 'Rejected integration targets must not report a passing test.');
+        check(
+            str_contains((string) $stderr, 'loopback DB_HOST, and the exact disposable schema name'),
+            'The integration entrypoint must explain its target restriction without connecting.',
+        );
+    }
+}];
+$tests[] = ['Core seed fixture bootstrap rejects non-source and non-loopback targets before connecting', static function (): void {
+    $projectRoot = dirname(__DIR__, 2);
+    foreach (
+        [
+            [
+                'DB_HOST' => '127.0.0.1',
+                'DB_NAME' => 'shared_web_template_seed_test',
+            ],
+            [
+                'DB_HOST' => '192.0.2.10',
+                'DB_NAME' => 'shared_web_template_dev',
+            ],
+        ] as $target
+    ) {
+        $environment = [
+            'APP_ENV' => 'local',
+            'DB_HOST' => $target['DB_HOST'],
+            'DB_PORT' => '3306',
+            'DB_NAME' => $target['DB_NAME'],
+            'DB_USER' => 'test_user',
+            'DB_PASS' => 'unit-test-placeholder',
+            'DB_CHARSET' => 'utf8mb4',
+            'DB_COLLATION' => DatabaseConfiguration::REQUIRED_COLLATION,
+        ];
+        $process = proc_open(
+            [PHP_BINARY, $projectRoot . '/scripts/prepare-core-seed-test.php'],
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes,
+            $projectRoot,
+            $environment,
+        );
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to start the isolated fixture bootstrap guard check.');
+        }
+
+        fclose($pipes[0]);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+
+        same(1, $exitCode, 'Unsafe fixture bootstrap targets must be rejected before connecting.');
+        same('', $stdout, 'Rejected fixture bootstrap targets must not report success.');
+        check(
+            str_contains((string) $stderr, 'Fixture preparation requires loopback DB_HOST and DB_NAME=shared_web_template_dev.'),
+            'The bootstrap must restrict reads to loopback shared_web_template_dev before connecting.',
+        );
+    }
+}];
 $tests[] = ['Migration inventory ordering, checksums, gaps, duplicates and safe paths', static function (): void {
     $directory = sys_get_temp_dir() . '/migration-inventory-' . bin2hex(random_bytes(6));
     if (!mkdir($directory, 0700)) {
@@ -415,9 +531,10 @@ $tests[] = ['Migration inventory ordering, checksums, gaps, duplicates and safe 
                 '0005_create_posts_events_cards_and_forms.sql',
                 '0006_create_revisions_audit_logs_and_redirects.sql',
                 '0007_convert_collation_to_utf8mb4_0900_ai_ci.sql',
+                '0008_create_core_seed_ledger.sql',
             ],
             array_map(static fn ($migration): string => $migration->key, $existingMigrations),
-            'The six immutable migrations and forward 0007 must be discoverable contiguously.',
+            'The six immutable migrations, guarded 0007, and seed-ledger 0008 must be discoverable contiguously.',
         );
         foreach ($existingMigrations as $migration) {
             same(
@@ -477,6 +594,195 @@ $tests[] = ['Migration inventory ordering, checksums, gaps, duplicates and safe 
         }
         rmdir($directory);
     }
+}];
+$tests[] = ['Forward migration 0008 adds only the versioned core seed ledger', static function (): void {
+    $migrationPath = dirname(__DIR__, 2) . '/database/migrations/0008_create_core_seed_ledger.sql';
+    $migrationSql = file_get_contents($migrationPath);
+    check(is_string($migrationSql), 'Migration 0008 must be readable.');
+    check(
+        str_contains($migrationSql, 'CREATE TABLE IF NOT EXISTS `core_seed_ledger`')
+        && str_contains($migrationSql, '`seed_version` VARCHAR(32) NOT NULL')
+        && str_contains($migrationSql, '`source_checksum_sha256` CHAR(64) NOT NULL')
+        && str_contains($migrationSql, 'ENGINE=InnoDB'),
+        'Migration 0008 must define an InnoDB version/checksum ledger.',
+    );
+    check(
+        !str_contains($migrationSql, 'shared_web_template_dev')
+        && !str_contains($migrationSql, 'shared_web_template_seed_test'),
+        'Migration 0008 must not introduce or broaden a fixed-target guard.',
+    );
+}];
+$tests[] = ['Core seed records a version-scoped checksum and never replays an applied version', static function (): void {
+    $pdo = new SeedTestPdo();
+    $lock = new RecordingSeedLock();
+    $seeder = new CoreSeeder($lock);
+
+    $seeder->run($pdo);
+    same(1, count($pdo->ledgerRows), 'The first successful seed must record its version.');
+    same('0001', $pdo->ledgerRows[0]['seed_version'] ?? null, 'The first seed version must be explicit.');
+    check(
+        is_string($pdo->ledgerRows[0]['source_checksum_sha256'] ?? null)
+        && preg_match('/\A[a-f0-9]{64}\z/D', $pdo->ledgerRows[0]['source_checksum_sha256']) === 1,
+        'The successful version must store a SHA-256 source checksum.',
+    );
+    $checksumContext = hash_init('sha256');
+    hash_update($checksumContext, '0001' . "\0" . SharedWebTemplate\Seeds\SeedVersion0001::class . "\0");
+    foreach ([
+        '0001_seed_languages_and_rbac.php',
+        '0002_seed_settings_menus_and_translations.php',
+        '0001_seed_version.php',
+    ] as $sourceFile) {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/database/seeds/' . $sourceFile);
+        check(is_string($source), 'Every versioned implementation source must be readable.');
+        hash_update($checksumContext, $sourceFile . "\0" . $source . "\0");
+    }
+    same(
+        hash_final($checksumContext),
+        $pdo->ledgerRows[0]['source_checksum_sha256'],
+        'The version checksum must cover only its manifest identity and ordered implementation sources.',
+    );
+    check(in_array(99, $pdo->rootCandidates, true), 'A root item must be inserted when no candidate exists.');
+    $firstWriteCount = count($pdo->committedWrites);
+    check($firstWriteCount > 20, 'The first version must execute the expected seed inserts.');
+    foreach ($pdo->committedWrites as $write) {
+        $sql = $write['sql'];
+        check(
+            !str_contains(strtoupper($sql), 'ON DUPLICATE KEY UPDATE')
+            && !preg_match('/\b(?:UPDATE|DELETE)\s+/i', $sql),
+            'Core seed writes must not update or delete existing rows.',
+        );
+        if (str_starts_with(ltrim($sql), 'INSERT INTO `') && !str_contains($sql, 'core_seed_ledger')) {
+            check(
+                str_contains($sql, 'NOT EXISTS'),
+                'Natural-key defaults must be insert-only: ' . substr($sql, 0, 100),
+            );
+        }
+    }
+
+    $seeder->run($pdo);
+
+    same($firstWriteCount, count($pdo->committedWrites), 'An applied seed version must not execute inserts again.');
+    same(1, count($pdo->ledgerRows), 'A repeated call must not duplicate the version ledger.');
+    same(2, $lock->acquireCount, 'Each run must obtain the seed serialization lock.');
+    same(2, $lock->releaseCount, 'Each completed run must release the seed serialization lock.');
+}];
+$tests[] = ['Core seed uses insert-only statements and retains a single root menu candidate', static function (): void {
+    $pdo = new SeedTestPdo();
+    $pdo->menuId = 24;
+    $pdo->rootCandidates = [777];
+
+    (new CoreSeeder(new RecordingSeedLock()))->run($pdo);
+
+    same([777], $pdo->rootCandidates, 'A single existing root ID must remain unchanged.');
+    check(
+        !array_filter(
+            $pdo->committedWrites,
+            static fn (array $write): bool => str_contains($write['sql'], 'INSERT INTO `menu_items`'),
+        ),
+        'An existing root item must not be deleted or recreated.',
+    );
+    $rootTranslationWrites = array_values(array_filter(
+        $pdo->committedWrites,
+        static fn (array $write): bool => str_contains($write['sql'], 'INSERT INTO `menu_item_translations`'),
+    ));
+    same(5, count($rootTranslationWrites), 'The seed should attempt one insert-only translation per default locale.');
+    foreach ($rootTranslationWrites as $write) {
+        same(777, $write['parameters'][':menu_item_id'] ?? null, 'Missing labels must be attached to the existing menu item ID.');
+        check(str_contains($write['sql'], 'WHERE NOT EXISTS'), 'Menu translations must only be inserted when absent.');
+    }
+    foreach ($pdo->committedWrites as $write) {
+        check(
+            !preg_match('/\b(?:UPDATE|DELETE)\s+/i', $write['sql']),
+            'Core seed SQL must not update or delete administrator data.',
+        );
+    }
+}];
+$tests[] = ['Core seed ambiguity rolls back inserts and preserves ambiguous menu data', static function (): void {
+    $pdo = new SeedTestPdo();
+    $pdo->rootCandidates = [61, 62];
+    $lock = new RecordingSeedLock();
+
+    try {
+        (new CoreSeeder($lock))->run($pdo);
+        throw new RuntimeException('Ambiguous root-menu candidates must fail explicitly.');
+    } catch (SeedException $exception) {
+        same('AMBIGUOUS_MENU_ROOT', $exception->reason, 'Ambiguous root candidates must have a stable failure reason.');
+    }
+
+    same(false, $pdo->inTransaction(), 'Ambiguity must roll back the seed transaction.');
+    same([], $pdo->committedWrites, 'Failed version inserts must not be committed.');
+    same([], $pdo->ledgerRows, 'A failed seed must not record a successful version.');
+    same([61, 62], $pdo->rootCandidates, 'Ambiguous root candidates must not be deleted or replaced.');
+    same(1, $lock->acquireCount, 'The seed lock must be acquired before applying the version.');
+    same(1, $lock->releaseCount, 'The seed lock must be released after rollback.');
+}];
+$tests[] = ['Core seed lock release failures are surfaced', static function (): void {
+    $pdo = new SeedTestPdo();
+    $lock = new RecordingSeedLock();
+    $lock->releaseFails = true;
+
+    try {
+        (new CoreSeeder($lock))->run($pdo);
+        throw new RuntimeException('An unconfirmed core seed lock release was reported as success.');
+    } catch (SeedException $exception) {
+        same('SEED_LOCK_RELEASE_FAILED', $exception->reason, 'Lock release errors must remain explicit.');
+    }
+
+    same(1, $lock->releaseCount, 'The lock must be released once after the transaction.');
+}];
+$tests[] = ['Core seed fails closed when an applied version checksum differs from current sources', static function (): void {
+    $pdo = new SeedTestPdo();
+    $seeder = new CoreSeeder(new RecordingSeedLock());
+    $seeder->run($pdo);
+    same(1, count($pdo->ledgerRows), 'The first run must record the source checksum.');
+    $originalWriteCount = count($pdo->committedWrites);
+    $pdo->ledgerRows[0]['source_checksum_sha256'] = str_repeat('0', 64);
+
+    try {
+        $seeder->run($pdo);
+        throw new RuntimeException('An applied seed with a changed source checksum must fail closed.');
+    } catch (SeedException $exception) {
+        same('SEED_CHECKSUM_MISMATCH', $exception->reason, 'A checksum mismatch must use a stable failure reason.');
+    }
+
+    same($originalWriteCount, count($pdo->committedWrites), 'Checksum mismatch must not execute or commit seed writes.');
+    same(str_repeat('0', 64), $pdo->ledgerRows[0]['source_checksum_sha256'], 'Checksum mismatch must not rewrite the ledger.');
+}];
+$tests[] = ['Core seed test fixture history excludes fixed-target migration 0007', static function (): void {
+    same(
+        [1, 2, 3, 4, 5, 6, 8],
+        CoreSeedTestSchema::EXPECTED_TEST_MIGRATION_SEQUENCES,
+        'The disposable test history must contain 0001–0006 and 0008 only.',
+    );
+    check(
+        !in_array(7, CoreSeedTestSchema::EXPECTED_TEST_MIGRATION_SEQUENCES, true),
+        'Fixed-target migration 0007 must never be applied to the disposable schema.',
+    );
+    $migrationPath = dirname(__DIR__, 2) . '/database/migrations/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql';
+    same(
+        CoreSeedTestSchema::APPROVED_0007_SHA256,
+        hash_file('sha256', $migrationPath),
+        'The fixture contract must pin and preserve migration 0007 without running it.',
+    );
+    $migrationSql = file_get_contents($migrationPath);
+    check(is_string($migrationSql), 'Migration 0007 must remain readable.');
+    preg_match_all(
+        '/ALTER TABLE `shared_web_template_dev`\.`([^`]+)` CONVERT/',
+        $migrationSql,
+        $matches,
+    );
+    same(
+        CoreSeedTestSchema::SOURCE_TABLES_IN_COPY_ORDER,
+        $matches[1] ?? null,
+        'The structure-copy inventory must stay aligned with the immutable parent-first 0007 table inventory.',
+    );
+    $bootstrap = file_get_contents(dirname(__DIR__, 2) . '/scripts/prepare-core-seed-test.php');
+    check(is_string($bootstrap), 'The guarded fixture bootstrap must be readable.');
+    check(
+        !preg_match('/\bDROP\s+(?:DATABASE|TABLE|VIEW)\b/i', $bootstrap)
+        && !str_contains($bootstrap, 'CREATE DATABASE'),
+        'Fixture preparation must never drop objects or provision a database.',
+    );
 }];
 $tests[] = ['Migration 0007 covers exactly 34 source tables in parent-first order', static function (): void {
     $projectRoot = dirname(__DIR__, 2);
@@ -814,8 +1120,8 @@ $tests[] = ['Migration runner lock lifecycle, ledger checks and partial DDL fail
         $emptyCollationTarget->tableRows = [];
         $emptyCollationTarget->collationTableRows = $collationTableRows;
         $collationResult = (new MigrationRunner($emptyCollationTarget, $actualMigrationDirectory))->run();
-        same(7, count($collationResult->applied), 'The fixed-scope empty target may apply all seven migrations.');
-        same(7, count($emptyCollationTarget->migrationSql), 'All seven approved migrations must run once.');
+        same(8, count($collationResult->applied), 'The fixed-scope target may apply all eight contiguous migrations.');
+        same(8, count($emptyCollationTarget->migrationSql), 'All eight approved migrations must run once.');
 
         $populatedCollationTarget = new FakeMigrationConnection([], true);
         $populatedCollationTarget->tableRows = [];
@@ -897,6 +1203,190 @@ $tests[] = ['Migration runner lock lifecycle, ledger checks and partial DDL fail
         rmdir($directory);
     }
 }];
+
+final class SeedTestPdo extends PDO
+{
+    /**
+     * @var list<array{seed_version: string, source_checksum_sha256: string}>
+     */
+    public array $ledgerRows = [];
+
+    /** @var list<int> */
+    public array $rootCandidates = [];
+
+    /** @var list<array{sql: string, parameters: array<string, mixed>}> */
+    public array $committedWrites = [];
+
+    public int $menuId = 11;
+
+    private bool $transaction = false;
+
+    /** @var list<int> */
+    private array $rootsAtTransactionStart = [];
+
+    /** @var list<array{seed_version: string, source_checksum_sha256: string}> */
+    private array $pendingLedgerRows = [];
+
+    /** @var list<array{sql: string, parameters: array<string, mixed>}> */
+    private array $pendingWrites = [];
+
+    public function __construct()
+    {
+    }
+
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        return new SeedTestStatement($this, $query);
+    }
+
+    public function beginTransaction(): bool
+    {
+        if ($this->transaction) {
+            return false;
+        }
+        $this->transaction = true;
+        $this->rootsAtTransactionStart = $this->rootCandidates;
+        $this->pendingLedgerRows = [];
+        $this->pendingWrites = [];
+
+        return true;
+    }
+
+    public function commit(): bool
+    {
+        if (!$this->transaction) {
+            return false;
+        }
+        array_push($this->ledgerRows, ...$this->pendingLedgerRows);
+        array_push($this->committedWrites, ...$this->pendingWrites);
+        $this->transaction = false;
+
+        return true;
+    }
+
+    public function rollBack(): bool
+    {
+        if (!$this->transaction) {
+            return false;
+        }
+        $this->rootCandidates = $this->rootsAtTransactionStart;
+        $this->pendingLedgerRows = [];
+        $this->pendingWrites = [];
+        $this->transaction = false;
+
+        return true;
+    }
+
+    public function inTransaction(): bool
+    {
+        return $this->transaction;
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     * @return list<array<string, mixed>>
+     */
+    public function executePrepared(string $sql, array $parameters): array
+    {
+        $normalizedSql = strtoupper(ltrim($sql));
+        if (str_starts_with($normalizedSql, 'SELECT SEED_VERSION')) {
+            return $this->ledgerRows;
+        }
+        if (str_starts_with($normalizedSql, 'SELECT `ID` FROM `MENUS`')) {
+            return [['id' => $this->menuId]];
+        }
+        if (str_starts_with($normalizedSql, 'SELECT `ID` FROM `MENU_ITEMS`')) {
+            return array_map(
+                static fn (int $id): array => ['id' => $id],
+                $this->rootCandidates,
+            );
+        }
+
+        if (!$this->transaction) {
+            throw new RuntimeException('Seed SQL was executed outside the fake transaction.');
+        }
+        $this->pendingWrites[] = ['sql' => $sql, 'parameters' => $parameters];
+        if (str_starts_with($normalizedSql, 'INSERT INTO CORE_SEED_LEDGER')) {
+            $version = $parameters[':seed_version'] ?? null;
+            $checksum = $parameters[':source_checksum_sha256'] ?? null;
+            if (!is_string($version) || !is_string($checksum)) {
+                throw new RuntimeException('The fake seed ledger received malformed values.');
+            }
+            $this->pendingLedgerRows[] = [
+                'seed_version' => $version,
+                'source_checksum_sha256' => $checksum,
+            ];
+        }
+        if (str_starts_with($normalizedSql, 'INSERT INTO `MENU_ITEMS`') && $this->rootCandidates === []) {
+            $this->rootCandidates[] = 99;
+        }
+
+        return [];
+    }
+}
+
+final class SeedTestStatement extends PDOStatement
+{
+    /** @var list<array<string, mixed>> */
+    private array $rows = [];
+
+    public function __construct(
+        private readonly SeedTestPdo $pdo,
+        private readonly string $sql,
+    ) {
+    }
+
+    public function execute(?array $params = null): bool
+    {
+        $this->rows = $this->pdo->executePrepared($this->sql, $params ?? []);
+
+        return true;
+    }
+
+    public function fetchAll(int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array
+    {
+        if ($mode === PDO::FETCH_COLUMN) {
+            return array_map(
+                static fn (array $row): mixed => array_values($row)[0] ?? false,
+                $this->rows,
+            );
+        }
+
+        return $this->rows;
+    }
+
+    public function fetchColumn(int $column = 0): mixed
+    {
+        if ($this->rows === []) {
+            return false;
+        }
+        $values = array_values($this->rows[0]);
+
+        return $values[$column] ?? false;
+    }
+}
+
+final class RecordingSeedLock implements SeedLock
+{
+    public int $acquireCount = 0;
+
+    public int $releaseCount = 0;
+
+    public bool $releaseFails = false;
+
+    public function acquire(PDO $pdo): void
+    {
+        $this->acquireCount++;
+    }
+
+    public function release(PDO $pdo): void
+    {
+        $this->releaseCount++;
+        if ($this->releaseFails) {
+            throw new SeedException('SEED_LOCK_RELEASE_FAILED', 'Synthetic seed lock release failure.');
+        }
+    }
+}
 
 /**
  * @param Closure(): mixed $operation

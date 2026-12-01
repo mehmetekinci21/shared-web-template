@@ -29,17 +29,9 @@ final readonly class Seed0001LanguagesAndRbac
         $stmtLang = $pdo->prepare(<<<'SQL'
 INSERT INTO `languages`
   (`code`, `language_group`, `dialect_code`, `name_native`, `name_english`, `text_direction`, `fallback_locale_code`, `is_default`, `is_active`, `sort_order`)
-VALUES
-  (:code, :language_group, :dialect_code, :name_native, :name_english, :text_direction, :fallback_locale_code, :is_default, :is_active, :sort_order)
-ON DUPLICATE KEY UPDATE
-  `language_group` = VALUES(`language_group`),
-  `dialect_code` = VALUES(`dialect_code`),
-  `name_native` = VALUES(`name_native`),
-  `name_english` = VALUES(`name_english`),
-  `text_direction` = VALUES(`text_direction`),
-  `fallback_locale_code` = VALUES(`fallback_locale_code`),
-  `is_active` = VALUES(`is_active`),
-  `sort_order` = VALUES(`sort_order`);
+SELECT
+  :code, :language_group, :dialect_code, :name_native, :name_english, :text_direction, :fallback_locale_code, :is_default, :is_active, :sort_order
+WHERE NOT EXISTS (SELECT 1 FROM `languages` WHERE `code` = :existing_code);
 SQL);
 
         foreach ($languages as [$code, $group, $dialect, $native, $english, $dir, $fallback, $isDef, $isAct, $sort]) {
@@ -54,6 +46,7 @@ SQL);
                 ':is_default' => $isDef,
                 ':is_active' => $isAct,
                 ':sort_order' => $sort,
+                ':existing_code' => $code,
             ]);
         }
 
@@ -69,12 +62,8 @@ SQL);
 
         $stmtRole = $pdo->prepare(<<<'SQL'
 INSERT INTO `roles` (`slug`, `name_key`, `description_key`, `hierarchy_level`, `is_system`)
-VALUES (:slug, :name_key, :description_key, :hierarchy_level, :is_system)
-ON DUPLICATE KEY UPDATE
-  `name_key` = VALUES(`name_key`),
-  `description_key` = VALUES(`description_key`),
-  `hierarchy_level` = VALUES(`hierarchy_level`),
-  `is_system` = VALUES(`is_system`);
+SELECT :slug, :name_key, :description_key, :hierarchy_level, :is_system
+WHERE NOT EXISTS (SELECT 1 FROM `roles` WHERE `slug` = :existing_slug);
 SQL);
 
         foreach ($roles as [$slug, $nameKey, $descKey, $hierarchy, $isSys]) {
@@ -84,6 +73,7 @@ SQL);
                 ':description_key' => $descKey,
                 ':hierarchy_level' => $hierarchy,
                 ':is_system' => $isSys,
+                ':existing_slug' => $slug,
             ]);
         }
 
@@ -117,10 +107,8 @@ SQL);
 
         $stmtPerm = $pdo->prepare(<<<'SQL'
 INSERT INTO `permissions` (`slug`, `resource_group`, `description_key`)
-VALUES (:slug, :resource_group, :description_key)
-ON DUPLICATE KEY UPDATE
-  `resource_group` = VALUES(`resource_group`),
-  `description_key` = VALUES(`description_key`);
+SELECT :slug, :resource_group, :description_key
+WHERE NOT EXISTS (SELECT 1 FROM `permissions` WHERE `slug` = :existing_slug);
 SQL);
 
         foreach ($permissions as [$slug, $group, $descKey]) {
@@ -128,19 +116,25 @@ SQL);
                 ':slug' => $slug,
                 ':resource_group' => $group,
                 ':description_key' => $descKey,
+                ':existing_slug' => $slug,
             ]);
         }
 
-        $pdo->exec(<<<'SQL'
-INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`)
+        $grantSuperAdmin = $pdo->prepare(<<<'SQL'
+INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 SELECT r.id, p.id
 FROM `roles` r
 CROSS JOIN `permissions` p
-WHERE r.slug = 'super_admin';
+WHERE r.slug = 'super_admin'
+  AND NOT EXISTS (
+    SELECT 1 FROM `role_permissions` rp
+    WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
 SQL);
+        $grantSuperAdmin->execute();
 
-        $pdo->exec(<<<'SQL'
-INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`)
+        $grantEditor = $pdo->prepare(<<<'SQL'
+INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 SELECT r.id, p.id
 FROM `roles` r
 INNER JOIN `permissions` p ON p.slug IN (
@@ -149,7 +143,12 @@ INNER JOIN `permissions` p ON p.slug IN (
   'events.read', 'events.write',
   'media.read', 'media.write', 'menus.manage'
 )
-WHERE r.slug = 'editor';
+WHERE r.slug = 'editor'
+  AND NOT EXISTS (
+    SELECT 1 FROM `role_permissions` rp
+    WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
 SQL);
+        $grantEditor->execute();
     }
 }
