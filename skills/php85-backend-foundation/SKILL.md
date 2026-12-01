@@ -17,47 +17,50 @@ This skill defines the backend application architecture, service contracts, requ
 Organize the PHP 8.5 backend into clear, predictable layers so every project starts from the same foundation:
 
 ```text
-backend/
-├── config/
-│   ├── app.php
-│   ├── database.php
-│   └── security.php
-├── public/
-│   ├── index.php
-│   ├── api.php
-│   └── manifest.php
-├── src/
-│   ├── Core/
-│   │   ├── Database.php
-│   │   ├── Response.php
-│   │   ├── Request.php
-│   │   └── Router.php
-│   ├── Database/
-│   │   ├── MigrationRunner.php
-│   │   ├── CoreSeeder.php
-│   │   └── DemoSeeder.php
-│   ├── Security/
-│   │   ├── AuthService.php
-│   │   ├── RbacGuard.php
-│   │   ├── CsrfGuard.php
-│   │   ├── RateLimiter.php
-│   │   ├── HtmlSanitizer.php
-│   │   └── InputSecurityGuard.php
-│   ├── Content/
-│   │   ├── I18nResolver.php
-│   │   ├── PageBlockService.php
-│   │   ├── SearchService.php
-│   │   ├── RevisionService.php
-│   │   ├── MediaUploadService.php
-│   │   ├── DynamicFormService.php
-│   │   └── RiskyDataGuard.php
-│   └── Ops/
-│       ├── AuditLogService.php
-│       ├── CronRunner.php
-│       └── CacheVersionService.php
-└── cron/
-    └── run.php
+public/
+├── index.php
+├── api.php
+└── manifest.php
+private/
+├── cron/
+│   └── run.php
+└── src/
+    ├── Core/
+    │   ├── Database.php
+    │   ├── Response.php
+    │   ├── Request.php
+    │   └── Router.php
+    ├── Database/
+    │   ├── MigrationRunner.php
+    │   ├── CoreSeeder.php
+    │   └── DemoSeeder.php
+    ├── Security/
+    │   ├── AuthService.php
+    │   ├── RbacGuard.php
+    │   ├── CsrfGuard.php
+    │   ├── RateLimiter.php
+    │   ├── HtmlSanitizer.php
+    │   └── InputSecurityGuard.php
+    ├── Content/
+    │   ├── I18nResolver.php
+    │   ├── PageBlockService.php
+    │   ├── SearchService.php
+    │   ├── RevisionService.php
+    │   ├── MediaUploadService.php
+    │   ├── DynamicFormService.php
+    │   └── RiskyDataGuard.php
+    └── Ops/
+        ├── AuditLogService.php
+        ├── CronRunner.php
+        └── CacheVersionService.php
+database/
+├── migrations/
+└── seeds/
+config/
+└── project.json
 ```
+
+`public/` is the only web document-root source. PHP services, cron jobs, locales, templates, and private uploads belong outside direct web access under `private/`. `database/` is versioned source and is packaged under `release/private/database/`; `config/project.json` contains non-secret project metadata only. Do not introduce parallel `backend/` or `frontend/` roots.
 
 ## 3. Uniform API Envelope, Request Lifecycle & Error Handling (`Response`, `Request`, `Router`)
 

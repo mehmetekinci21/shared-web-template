@@ -22,6 +22,8 @@
 !/private/uploads/private/.gitkeep
 /public/uploads/public/*
 !/public/uploads/public/.gitkeep
+/bin/esbuild
+/bin/esbuild.exe
 /.phpstan-cache/
 *.tmp
 .DS_Store

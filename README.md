@@ -1,39 +1,85 @@
-# Scaffold Otomasyon Paketi (`scripts/scaffold.sh`)
+# Shared Web Template
 
-Bu paket, `shared-web-template` mimarisine uygun proje iskeletini (`scaffold`) **sıfır dış paket/framework bağımlılığı** ile oluşturan kapsamlı ve tekrarlanabilir (`idempotent`) `scaffold.sh` betiğini ve yardımcı kurulum dosyalarını içerir.
+Shared-hosting web application and CMS foundation using PHP 8.5+, MySQL 8.4+, semantic HTML, modern CSS, and dependency-free Vanilla JavaScript/Web Components.
 
-## Öne Çıkan Özellikler
+## Start Here
 
-1. **`public/` ve `private/` İzolasyonu + Paylaşımlı Sunucu Çıktı Hedefi**
-   - Web erişimine açık `public/` dizini ile üst dizine taşınacak `private/` (`src/`, `migrations/`, `seeds/`, `locales/`, `storage/`, `uploads/private/`) yapısını net biçimde ayırır.
-   - `--public-dir html_public` veya `--public-dir public_html` seçenekleriyle paylaşımlı sunucu hedefini yapılandırır.
+1. Read [AGENTS.md](./AGENTS.md) for repository-wide constraints.
+2. Read [AGENT_PLAYBOOK.md](./AGENT_PLAYBOOK.md) for the ordered agent reading path, cross-document map, and delivery stages.
+3. Check accepted architecture decisions in [docs/decisions/](./docs/decisions/).
+4. Read the relevant module contract under [skills/](./skills/); use the full 1–9 sequence in the playbook when establishing project-wide context.
+5. Start a derived project by cloning or copying this template. `scripts/scaffold.sh` is an optional initializer, not a replacement for copying the migrations, skills, docs, and scripts; preview it with `--dry-run` before executing. Do not rerun it against an existing project with `--force` unless overwriting those files is explicitly intended.
 
-2. **Sıfır Bağımlılık & `esbuild` Binary + PHPStan Level 10 Hazırlığı**
-   - Runtime/derleme aşamasında harici JS/CSS framework veya Node.js paket bağımlılığı olmadan `esbuild` binary ile derlenecek Vanilla JS ES2026+ ve CSS başlangıç katmanını oluşturur.
-   - `phpstan.neon.dist` (`level: 10`, `strictBooleans: true`, `checkExplicitMixed: true`) ve PHP 8.5 `declare(strict_types=1);` başlangıç dosyalarını üretir.
+## Canonical Repository Layout
 
-3. **Çok Dilli Mimari (`TR`, `EN`, `KU` Lehçeleri + Dinamik Diller)**
-   - `tr`, `en`, `ku-kmr` (Kurmanci), `ku-zza` (Zazaki) ve `ku-ckb` (Sorani / RTL) için temel dizin ve sözlük yapılarını kurar.
-
-4. **AI Ajanlar (Antigravity, Codex, Claude) İçin Doğrudan Repo Bağlantısı ve Tam Yetki Kuralları**
-   - Tüm geliştirme ve düzenlemelerin doğrudan `https://github.com/mehmetekinci21/shared-web-template.git` deposuna bağlı çalışma alanında yapılmasını ve **Antigravity**, **Codex**, **Claude** ajanlarına tam erişim yetkisi verilmesini `AGENTS.md`, `CLAUDE.md`, `.antigravity/rules.md`, `.codex/instructions.md` ve `docs/agent-rules/AGENT_REPO_ACCESS.md` dosyalarıyla standartlaştırır.
-   - Git `origin` adresini otomatik kontrol eder ve gerekirse `https://github.com/mehmetekinci21/shared-web-template.git` ile eşitler.
-
-5. **Güvenli Çalıştırma, `--dry-run`, `--force` ve Yedekleme**
-   - `--dry-run` ile hiçbir dosya yazmadan yapılacak işlemleri gösterir.
-   - `--force` ile mevcut dosyaları üzerine yazarken `private/storage/backups/scaffold-...` altına otomatik `.bak` yedeği alır.
-
-## Kullanım Örnekleri
-
-```bash
-chmod +x scripts/scaffold.sh
-
-# Değişiklikleri önizle
-./scripts/scaffold.sh --dry-run
-
-# html_public hedefiyle kurulum yap
-./scripts/scaffold.sh --public-dir html_public
-
-# public_html hedefiyle mevcut dosyaları yedekleyerek güncelle
-./scripts/scaffold.sh --public-dir public_html --force
+```text
+.
+├── AGENTS.md
+├── AGENT_PLAYBOOK.md
+├── README.md
+├── .env.example                 # safe local/deployment template; never a secret store
+├── .gitignore
+├── phpstan.neon.dist
+├── config/                      # non-secret project metadata/configuration
+├── database/
+│   ├── migrations/              # immutable, ordered SQL source
+│   └── seeds/                   # idempotent core and optional demo seeds
+├── docs/
+│   ├── agent-rules/
+│   ├── architecture/
+│   └── decisions/
+├── private/                     # never directly web-accessible
+│   ├── cron/
+│   ├── locales/
+│   ├── src/                     # PHP application code
+│   ├── storage/                 # mutable runtime data, logs and cache
+│   ├── templates/
+│   └── uploads/private/
+├── public/                      # document root source
+│   ├── assets/
+│   └── uploads/public/
+├── scripts/                     # scaffold, services, build and audit
+├── skills/                      # eight detailed module contracts
+├── tests/
+├── bin/esbuild                  # optional local binary; do not commit it
+└── release/                     # generated; do not edit or commit
 ```
+
+The `backend/` and `frontend/` roots are intentionally not used as parallel source trees. PHP code belongs in `private/src/`; browser entrypoints and assets belong in `public/assets/`.
+
+### Source-to-release mapping
+
+| Repository source | Release destination | Purpose |
+| --- | --- | --- |
+| `public/**` | `release/<html_public|public_html>/**` | Public web root |
+| `private/**` | `release/private/**` | Private application/runtime files |
+| `database/**` | `release/private/database/**` | Ordered migrations and seeds, outside web root |
+| `config/**` | `release/private/config/**` | Non-secret project configuration |
+| `.env`, `.git/`, local binaries, logs, caches, sessions, backups | Not packaged | Local secrets, repository metadata, and mutable data |
+
+`release/` is generated by `scripts/build.sh`. Deploy its chosen public directory to the hosting web root and `release/private/` outside that web root.
+
+### Named source files
+
+- Migrations are ordered `database/migrations/0001_...sql` through `0006_...sql`; add a new numbered migration instead of editing an applied one.
+- Seed entrypoints are `database/seeds/core_seed.php` and `database/seeds/demo_seed.php`; their ordered implementation files are `0001_seed_languages_and_rbac.php` and `0002_seed_settings_menus_and_translations.php`.
+- The four root automation entrypoints are `scripts/scaffold.sh`, `scripts/services.sh`, `scripts/build.sh`, and `scripts/audit.sh`.
+- The eight authoritative module specifications are the `SKILL.md` files under `skills/`; their exact reading order is listed in `AGENT_PLAYBOOK.md`.
+- The repository-access rule is `docs/agent-rules/AGENT_REPO_ACCESS.md`; accepted architecture decisions live in `docs/decisions/`.
+
+## Development and Verification
+
+```sh
+./scripts/scaffold.sh --dry-run
+./scripts/services.sh check
+./scripts/audit.sh
+./scripts/build.sh --prod --public-dir html_public
+```
+
+PHP files use `declare(strict_types=1);`; SQL uses PDO prepared statements at runtime. PHPStan level 10 is configured in `phpstan.neon.dist`. The project has no Node project dependencies or frontend framework; use native browser APIs and an optional standalone esbuild binary.
+
+## Current Scope
+
+This repository contains the architecture/module specifications, migrations, seeds, scaffolding and operations scripts. It is a template foundation, not a fully implemented CMS: application entrypoints and feature services are added incrementally according to the playbook and relevant skill contracts.
+
+Never commit `.env`, credentials, private uploads, logs, backups, or real personal/KVKK data.

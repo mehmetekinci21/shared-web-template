@@ -150,11 +150,13 @@ write_file() {
 
 setup_dirs() {
   local dirs=(
-    "bin" "config" "scripts" "docs/architecture" "docs/agent-rules"
+    "bin" "config" "scripts" "docs/architecture" "docs/agent-rules" "docs/decisions"
+    "database/migrations" "database/seeds"
     "public" "public/assets/css" "public/assets/js" "public/uploads/public"
     "private" "private/src/Core" "private/src/Database" "private/src/Http"
-    "private/src/I18n" "private/src/Rbac" "private/src/Media" "private/src/Forms"
-    "private/src/Search" "private/src/Contracts" "private/migrations" "private/seeds"
+    "private/src/I18n" "private/src/Rbac" "private/src/Security" "private/src/Content"
+    "private/src/Ops" "private/src/Media" "private/src/Forms" "private/src/Search"
+    "private/src/Contracts" "private/cron"
     "private/locales/tr" "private/locales/en" "private/locales/ku-kmr"
     "private/locales/ku-zza" "private/locales/ku-ckb"
     "private/storage/cache" "private/storage/logs" "private/storage/sessions"
@@ -166,8 +168,6 @@ setup_dirs() {
   if [[ "$MINIMAL" -eq 0 ]]; then
     local ext=(
       "public/assets/js/components" "public/assets/js/modules" "public/assets/css/components"
-      "private/src/Modules/Content" "private/src/Modules/Navigation" "private/src/Modules/Calendar"
-      "private/src/Modules/Settings" "private/src/Modules/Audit"
       "private/templates/layouts" "private/templates/partials" "private/templates/admin"
       "tests/Unit" "tests/Integration" "tests/Smoke"
     )
@@ -177,15 +177,15 @@ setup_dirs() {
 
 setup_configs_and_code() {
   write_file ".gitignore" $'.env\n.env.local\n*.key\n*.pem\n/release/*\n!/release/.gitkeep\n/public/assets/js/*.bundle.js\n/public/assets/js/*.bundle.js.map\n/public/assets/css/*.bundle.css\n/public/assets/css/*.bundle.css.map\n/private/storage/cache/*\n!/private/storage/cache/.gitkeep\n/private/storage/logs/*\n!/private/storage/logs/.gitkeep\n/private/storage/sessions/*\n!/private/storage/sessions/.gitkeep\n/private/storage/tmp/*\n!/private/storage/tmp/.gitkeep\n/private/storage/backups/*\n!/private/storage/backups/.gitkeep\n/private/uploads/private/*\n!/private/uploads/private/.gitkeep\n/public/uploads/public/*\n!/public/uploads/public/.gitkeep\n/.phpstan-cache/\n*.tmp\n.DS_Store\n'
+  write_file "bin/.gitignore" $'esbuild\nesbuild.exe\n'
 
-  write_file "phpstan.neon.dist" $'includes: []\n\nparameters:\n  level: 10\n  tmpDir: .phpstan-cache\n  paths:\n    - private/src\n    - private/migrations\n    - private/seeds\n    - public/index.php\n  excludePaths:\n    - private/storage/*\n    - release/*\n  checkExplicitMixed: true\n  checkMissingIterableValueType: true\n  reportUnmatchedIgnoredErrors: true\n  strictBooleans: true\n'
+  write_file "phpstan.neon.dist" $'parameters:\n  level: 10\n  tmpDir: .phpstan-cache\n  paths:\n    - private/src\n    - private/cron\n    - private/templates\n    - database\n    - public\n  excludePaths:\n    - private/storage/*\n    - private/uploads/*\n    - release/*\n  checkExplicitMixed: true\n  reportUnmatchedIgnoredErrors: true\n'
 
   write_file "config/project.json" "{
   \"projectSlug\": \"${PROJECT_SLUG}\",
   \"repository\": {
     \"url\": \"${REPO_URL}\",
-    \"defaultBranch\": \"main\",
-    \"fullAccessAgents\": [\"antigravity\", \"codex\", \"claude\"]
+    \"defaultBranch\": \"main\"
   },
   \"runtime\": {
     \"phpMinVersion\": \"8.5\",
@@ -216,7 +216,7 @@ DB_NAME=${PROJECT_SLUG//-/_}_db
 DB_USER=app_user
 DB_PASS=change_me_strong_password
 DB_CHARSET=utf8mb4
-DB_COLLATION=utf8mb4_0900_ai_ci
+DB_COLLATION=utf8mb4_unicode_ci
 "
 
   write_file "private/src/Core/BootstrapContext.php" $'<?php\n\ndeclare(strict_types=1);\n\nnamespace SharedWebTemplate\\Core;\n\nuse RuntimeException;\n\nfinal readonly class BootstrapContext\n{\n    /**\n     * @param non-empty-string $projectRoot\n     * @param non-empty-string $appEnv\n     * @param non-empty-string $defaultLocale\n     * @param list<non-empty-string> $supportedLocales\n     */\n    public function __construct(\n        public string $projectRoot,\n        public string $appEnv,\n        public string $defaultLocale,\n        public array $supportedLocales,\n        public bool $debug,\n    ) {\n        if ($this->supportedLocales === []) {\n            throw new RuntimeException(\'En az bir desteklenen dil tanimlanmalidir.\');\n        }\n    }\n}\n'
@@ -242,12 +242,15 @@ setup_agent_rules() {
   [[ "$SKIP_AGENT_RULES" -eq 1 ]] && return 0
 
   local rule_text
-  rule_text="# AI Ajan Depo Baglantisi ve Tam Erisim Kurali
+    rule_text="# AI Ajan Depo Baglantisi ve Calisma Kurali
 - Kanoni depo: ${REPO_URL}
-- Antigravity, Codex ve Claude ajanlari dogrudan ${REPO_URL} deposuna bagli calisma alaninda tam yetkiyle calisir.
+  - Browser kaynaklari public/, PHP kaynaklari private/src/, cron private/cron/, migration ve seed kaynaklari database/ altindadir.
+  - database/ ve gizli olmayan config/ release/private/ altina paketlenir; backend/ ve frontend/ paralel kaynak kokleri kullanilmaz.
+  - Dosya duzenleme yetkisi proje kurallariyla sinirlidir; commit, push, deploy ve yikici islemler icin kullanici onayi gerekir.
 - Harici runtime paket/framework kullanilmaz; derleme esbuild binary ile yapilir.
 - PHP 8.5 (declare(strict_types=1);) ve PHPStan level 10 zorunludur.
 - Paylasimli sunucu ciktisi: public/ -> ${TARGET_PUBLIC_DIR} (veya public_html), private/ -> ust dizin.
+  - Kimlik bilgilerini isteme, terminale yazdirma veya kaynak koda ekleme; Git credential helper ya da SSH agent kullan.
 - Coklu dil destegi: TR, EN, KU lehceleri (Kurmanci, Zazaki, Sorani) ve dinamik diller."
 
   write_file "AGENTS.md" "$rule_text"
