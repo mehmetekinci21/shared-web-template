@@ -23,7 +23,7 @@ Shared-hosting web application and CMS foundation using PHP 8.5+, MySQL 8.4+, se
 ├── config/                      # non-secret project metadata/configuration
 ├── database/
 │   ├── migrations/              # immutable, ordered SQL source
-│   └── seeds/                   # idempotent core and optional demo seeds
+│   └── seeds/                   # seed sources; execution is gated by tests and approval
 ├── docs/
 │   ├── agent-rules/
 │   ├── architecture/
@@ -61,8 +61,8 @@ The `backend/` and `frontend/` roots are intentionally not used as parallel sour
 
 ### Named source files
 
-- Migrations are ordered `database/migrations/0001_...sql` through `0006_...sql`; add a new numbered migration instead of editing an applied one.
-- Seed entrypoints are `database/seeds/core_seed.php` and `database/seeds/demo_seed.php`; their ordered implementation files are `0001_seed_languages_and_rbac.php` and `0002_seed_settings_menus_and_translations.php`.
+- Migrations are ordered `database/migrations/0001_...sql` through `0007_...sql`; `0001`–`0006` remain immutable. `0007` converts only the fixed local schema `shared_web_template_dev` to the canonical MySQL 8.4+ collation; it is not a derived-project bootstrap migration.
+- Seed entrypoints are `database/seeds/core_seed.php` and `database/seeds/demo_seed.php`; their ordered implementation files are `0001_seed_languages_and_rbac.php` and `0002_seed_settings_menus_and_translations.php`. Do not run `core_seed.php` until focused tests prove idempotency and preservation of administrator customizations; `demo_seed.php` is not run by default.
 - The four root automation entrypoints are `scripts/scaffold.sh`, `scripts/services.sh`, `scripts/build.sh`, and `scripts/audit.sh`.
 - The eight authoritative module specifications are the `SKILL.md` files under `skills/`; their exact reading order is listed in `AGENT_PLAYBOOK.md`.
 - The repository-access rule is `docs/agent-rules/AGENT_REPO_ACCESS.md`; accepted architecture decisions live in `docs/decisions/`.

@@ -43,6 +43,8 @@ required_paths=(
   "database/migrations/0004_create_media_locations_pages_and_blocks.sql"
   "database/migrations/0005_create_posts_events_cards_and_forms.sql"
   "database/migrations/0006_create_revisions_audit_logs_and_redirects.sql"
+  "database/migrations/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql"
+  "docs/decisions/0004-mysql84-utf8mb4-collation.md"
   "database/seeds/0001_seed_languages_and_rbac.php"
   "database/seeds/0002_seed_settings_menus_and_translations.php"
   "database/seeds/core_seed.php"
