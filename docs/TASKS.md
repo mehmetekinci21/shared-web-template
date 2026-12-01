@@ -1,10 +1,10 @@
 # Milestone 1 — Implementation Plan
 
-- **Status:** Draft — owner approval required before branch changes, code changes, or database access
+- **Status:** Approved — branch and planning commit complete; HTTP core implemented and locally verified; database work not started
 - **Date:** 2026-12-01
 - **Specification:** `docs/SPEC.md`
 - **Accepted decisions:** `docs/decisions/0001-canonical-source-layout.md`, `docs/decisions/0002-local-db-migration-and-seed-policy.md`, `docs/decisions/0003-http-core-contract.md`
-- **Current baseline:** `0977e78` (`feat: establish canonical source layout and agent repository access guidelines`) is already on `main`; no new baseline commit is needed.
+- **Current baseline:** `0977e78` (`feat: establish canonical source layout and agent repository access guidelines`) is on `main`; approved planning records are committed as `e6d9729` on `feature/shared-web-core`.
 - **Target local schema:** `shared_web_template_dev` — owner confirmed new/empty and local-only; if it exists or cannot be verified empty, stop.
 
 ## Plan constraints
@@ -14,21 +14,23 @@
 - No remote/staging/production DB, push, deploy, real personal/KVKK data, or secret in source/logs/arguments.
 - Never edit existing migrations `0001`–`0006`; a CMS schema reconciliation requires a separately approved forward migration.
 - Do not run `core_seed.php` until focused tests prove idempotency and administrator customization preservation. Do not run `demo_seed.php`.
-- The prior layout reorganization is already committed in `0977e78`. Preserve the current staged and unstaged documentation edits; do not reset or discard them.
-- Create the proposed branch `feature/shared-web-core` from `0977e78` only after plan approval. The branch name was checked and is currently unused. Recheck HEAD, branch, and worktree immediately before switching. Do not push.
+- The prior layout reorganization is committed in `0977e78`. Planning records are committed in `e6d9729`; implementation changes remain local and uncommitted pending final review.
+- Work on `feature/shared-web-core`; do not push.
 
 ## Ordered tasks
 
 ### 0. Isolating the approved work
 
+- **Status:** Complete.
 - **Files:** Current specification/decision/task docs; no application behavior.
-- **Actions:** After plan approval, create `feature/shared-web-core` from current `main` without altering its tree/index. Review the current staged and unstaged doc versions, then stage only the final approved doc files and inspect the staged diff.
+- **Actions:** Create and use `feature/shared-web-core` from `0977e78`; preserve pre-existing tree/index state.
 - **Acceptance:** `0977e78` remains the parent baseline; staged/unstaged content is preserved; no generated output, local binary, `.env`, log, backup, credential, or personal data is staged.
-- **Verification:** `git status --short`, `git diff --cached --check`, `git diff --check`, and inspect staged file names/content.
+- **Verification:** Branch and clean worktree confirmed before implementation.
 - **Rollback impact:** Branch-only until commit; no database/filesystem data operations. Never reset, discard, or overwrite pre-existing changes.
 
 ### 1. Committing the approved specification and design
 
+- **Status:** Complete — commit `e6d9729`.
 - **Files:** `docs/SPEC.md`, `docs/TASKS.md`, `docs/decisions/0002-local-db-migration-and-seed-policy.md`, `docs/decisions/0003-http-core-contract.md`.
 - **Actions:** Commit the accepted scope/design records as a documentation-only commit, separate from HTTP and database implementation commits.
 - **Acceptance:** Records state the approved HTTP slice, exact local schema name and no-seed/migration policy, outstanding account/host details, and no-push boundary.
@@ -37,6 +39,7 @@
 
 ### 2. Implementing the HTTP core
 
+- **Status:** Implemented and locally verified.
 - **Files:** `private/src/Core/Request.php`, `private/src/Core/Response.php`, `private/src/Core/Router.php`, `public/api.php`, the API-specific routing rule in `public/.htaccess`, focused tests under `tests/Unit/` and `tests/Smoke/`.
 - **Actions:** Implement bounded request parsing, exact method/path routing, the standard response envelope, sanitized top-level errors, and `/api/v1/health`. Keep 1 MiB as the proposed default body cap, injectable for tests; support JSON and URL-encoded bodies, not multipart.
 - **Acceptance:** Approved `docs/SPEC.md` cases pass, including malformed/oversize input, unsupported media type, 404/405 with `Allow`, `HEAD`, JSON encoding failure, and no internal details in responses. Health reveals no database or deployment details.
@@ -70,4 +73,4 @@
 
 ## Approval gate
 
-No task above may begin until the owner approves this plan. The user has already authorized local commits, but this plan does not authorize push, deployment, remote database operations, seed execution, destructive recovery, or schema deletion.
+The owner approved this plan before implementation. Local commits are authorized; push, deployment, remote database operations, seed execution, destructive recovery, and schema deletion remain unauthorized.

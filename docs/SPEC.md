@@ -1,6 +1,6 @@
 # Shared-Web Genel CMS Temeli — Ürün ve İlk Dilim Şartnamesi
 
-- **Durum:** Milestone 1 kapsamı ve staged DB tasarımı onaylandı — uygulama planı onayı bekliyor
+- **Durum:** Milestone 1 planı onaylandı; HTTP çekirdek dilimi yerelde uygulandı ve doğrulandı; DB dilimi başlamadı
 - **Tarih:** 2026-12-01
 - **Profil:** `shared-web`
 - **Kaynak:** `AGENTS.md`, `AGENT_PLAYBOOK.md`, kabul edilmiş mimari kararlar ve ilgili `skills/` sözleşmeleri

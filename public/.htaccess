@@ -1,1 +1,4 @@
 Options -Indexes
+
+RewriteEngine On
+RewriteRule ^api/v1(?:/.*)?$ api.php [QSA,END]

@@ -1,7 +1,7 @@
 # Decision 0003: Versioned HTTP Core Contract
 
 - **Date:** 2026-12-01
-- **Status:** Accepted for Milestone 1; implementation plan approval pending
+- **Status:** Accepted for Milestone 1; implementation plan approved
 - **Scope:** Native PHP request parsing, routing, JSON response envelope, health endpoint, and local smoke testing
 - **Owner:** Project owner
 
@@ -16,6 +16,20 @@
 - Use an API-specific Apache rewrite and provide an equivalent Nginx routing note. Verify host-specific routing before deployment; this decision does not authorize deployment.
 - Do not add CORS or HSTS without a named consumer/verified HTTPS domain. Do not let the health endpoint reveal database or infrastructure status.
 - Run HTTP smoke checks only against PHP's development server bound to `127.0.0.1`; never use it in production. Do not log detailed exception messages or traces until a secure server-side log destination is established.
+
+For Nginx deployments, route the versioned API path to the same front controller:
+
+```nginx
+location = /api/v1 {
+    rewrite ^ /api.php?$query_string last;
+}
+
+location ^~ /api/v1/ {
+    rewrite ^/api/v1/.*$ /api.php?$query_string last;
+}
+```
+
+This assumes the server's standard PHP-FPM handler executes `public/api.php`; confirm the FastCGI `SCRIPT_FILENAME` and `REQUEST_URI` behavior on the target host.
 
 ## Evidence
 
