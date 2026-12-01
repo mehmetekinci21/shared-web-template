@@ -252,6 +252,38 @@ $tests[] = ['Database configuration validation and connection modes', static fun
         }
     }
 }];
+$tests[] = ['Migration CLI fails closed without environment configuration', static function (): void {
+    $projectRoot = dirname(__DIR__, 2);
+    $process = proc_open(
+        [PHP_BINARY, $projectRoot . '/scripts/migrate.php'],
+        [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ],
+        $pipes,
+        $projectRoot,
+        [],
+    );
+    if (!is_resource($process)) {
+        throw new RuntimeException('Unable to start the isolated migration CLI check.');
+    }
+
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exitCode = proc_close($process);
+
+    same(1, $exitCode, 'The migration CLI must fail when configuration is absent.');
+    same('', $stdout, 'The migration CLI must not report success without configuration.');
+    same(
+        'Migration stopped; check local configuration and database availability. Credentials are not displayed.',
+        trim($stderr),
+        'The migration CLI must return a generic credential-safe failure.',
+    );
+}];
 $tests[] = ['Migration inventory ordering, checksums, gaps, duplicates and safe paths', static function (): void {
     $directory = sys_get_temp_dir() . '/migration-inventory-' . bin2hex(random_bytes(6));
     if (!mkdir($directory, 0700)) {
