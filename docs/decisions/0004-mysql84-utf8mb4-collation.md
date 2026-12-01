@@ -40,3 +40,8 @@
 ## Revalidation Trigger
 
 Revisit this decision if the database target changes, MariaDB compatibility is needed, or the canonical collation must change.
+
+## Subsequent Status Update
+
+- On 2026-12-01, migration `0007` was applied to the approved local `shared_web_template_dev` schema after its fixed-target, checksum, inventory, collation, emptiness and grant preflights passed. The original migration and this decision's fixed-target/hash controls were not changed.
+- Migration `0008` and core seed version `0001` were applied later under separate approvals, as recorded in `docs/TASKS.md`; the demo seed remains unrun.

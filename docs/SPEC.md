@@ -125,11 +125,11 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 2. HTTP dilimi bağımsız uygulanıp test edilir.
 3. DB dilimi için Database Administrator incelemesi ve staged tasarım onayı alındı; sahibi yerel migration çalıştırmasına koşullu izin verdi. Bağlantı/DDL öncesinde loopback hedef, MySQL 8.4+, boş şema, canonical collation ve yalnız hedef şemaya yetkili non-root hesap doğrulanmalıdır.
 4. Her dilim lint, PHPStan, hedefli test ve uygun kalite/güvenlik incelemesinden geçer.
-5. Release kanıtı ve branch/commit kapsamı netleşince yalnız yerel commit oluşturulur. Push, deploy ve uzak migration bu şartname kapsamında yetkilendirilmemiştir.
+5. Release kanıtı ve branch/commit kapsamı netleşince commit oluşturulur. Bu şartnamenin ilk onayında push yetkisi verilmemişti; daha sonra core-seed dilimi için ayrı push onayı verildi ve `c41dacf` `feature/shared-web-core` dalına gönderildi. Deploy ve uzak migration hâlâ ayrıca onay gerektirir.
 
 ## 8. Açık kararlar
 
 - `shared_web_template_dev` onaylı yerel şemadır; `0001`–`0008` uygulanmış, core seed sürüm `0001` bir kez çalıştırılmış ve demo seed çalıştırılmamıştır. Fixture helper boş kaynak gerektirdiği için mevcut seed'li şemada tekrar çalıştırılmamalıdır.
 - Provisioning, migration ve runtime hesap ayrımı ile minimum yetki listesi plan aşamasında netleştirilmelidir; sohbet içinde paylaşılan parola kullanılmamalı ve sahibi tarafından yenilenmelidir.
 - Migration/skill tablo-alan uyuşmazlıkları bağımlı CMS kodundan önce incelenip yeni forward migration gerekip gerekmediği karara bağlanmalıdır.
-- Git çalışma dalı ve mevcut bekleyen yerleşim değişikliklerinin commit kapsamı plan onayından önce netleştirilmelidir; mevcut çalışma ağacı `main` dalında değişiklikler içeriyor.
+- Mevcut çalışma dalı `feature/shared-web-core`; core-seed commit'i `c41dacf` push edilmiş ve çalışma ağacı temizdir. Sonraki schema/skill sözleşmesi tasarımı ayrı onay kapısındadır.
