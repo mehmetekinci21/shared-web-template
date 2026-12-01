@@ -6,10 +6,17 @@ use App\Core\Request;
 use App\Core\RequestException;
 use App\Core\Response;
 use App\Core\Router;
+use App\Core\Database;
+use App\Core\DatabaseConfiguration;
+use App\Database\MigrationConnection;
+use App\Database\MigrationException;
+use App\Database\MigrationRunner;
 
 require_once dirname(__DIR__, 2) . '/private/src/Core/Request.php';
 require_once dirname(__DIR__, 2) . '/private/src/Core/Response.php';
 require_once dirname(__DIR__, 2) . '/private/src/Core/Router.php';
+require_once dirname(__DIR__, 2) . '/private/src/Core/Database.php';
+require_once dirname(__DIR__, 2) . '/private/src/Database/MigrationRunner.php';
 
 /** @throws RuntimeException */
 function check(bool $condition, string $message): void
@@ -161,6 +168,456 @@ $tests[] = ['Exact routing, 404, 405 Allow and HEAD', static function (): void {
     same(405, $headMethodError->status(), 'HEAD without a GET route must remain method-not-allowed.');
     same('', $headMethodError->body(), 'HEAD method errors must be bodyless.');
 }];
+$tests[] = ['Database configuration validation and connection modes', static function (): void {
+    $environment = [
+        'DB_HOST' => '127.0.0.1',
+        'DB_PORT' => '3306',
+        'DB_NAME' => 'shared_web_template_dev',
+        'DB_USER' => 'migration_user',
+        'DB_PASS' => '',
+        'DB_CHARSET' => 'utf8mb4',
+        'DB_COLLATION' => 'utf8mb4_unicode_ci',
+    ];
+    $configuration = Database::configurationFromEnvironment($environment);
+    same('shared_web_template_dev', $configuration->name, 'Database name must use DB_NAME.');
+    same(
+        false,
+        Database::connectionOptions(false)[\Pdo\Mysql::ATTR_MULTI_STATEMENTS],
+        'Runtime connections must disable multi-statements.',
+    );
+    same(
+        true,
+        Database::connectionOptions(true)[\Pdo\Mysql::ATTR_MULTI_STATEMENTS],
+        'Only the migration connection may enable multi-statements.',
+    );
+    same(false, Database::connectionOptions(false)[PDO::ATTR_EMULATE_PREPARES], 'Emulated prepares must remain disabled.');
+    same(PDO::ERRMODE_EXCEPTION, Database::connectionOptions(true)[PDO::ATTR_ERRMODE], 'PDO errors must throw.');
+
+    foreach (
+        [
+            array_diff_key($environment, ['DB_PASS' => true]),
+            array_replace($environment, ['DB_PORT' => '3306;host=elsewhere']),
+            array_replace($environment, ['DB_NAME' => 'other-schema']),
+            array_replace($environment, ['DB_USER' => 'root']),
+            array_replace($environment, ['DB_CHARSET' => 'utf8; DROP TABLE users']),
+        ] as $invalidEnvironment
+    ) {
+        $rejected = false;
+        try {
+            Database::configurationFromEnvironment($invalidEnvironment);
+        } catch (RuntimeException $exception) {
+            $rejected = true;
+            check(
+                !str_contains($exception->getMessage(), 'DB_PASS'),
+                'Configuration errors must not reveal credential configuration names.',
+            );
+        }
+        check($rejected, 'Invalid database configuration must fail explicitly.');
+    }
+
+    $local = new DatabaseConfiguration('localhost', 3306, 'shared_web_template_dev', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci');
+    Database::assertApprovedMigrationTarget($local, 'local');
+    foreach (
+        [
+            [new DatabaseConfiguration('db.example.invalid', 3306, 'shared_web_template_dev', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci'), 'local'],
+            [$local, 'production'],
+        ] as [$target, $environmentName]
+    ) {
+        try {
+            Database::migrationConnection($target, $environmentName);
+            throw new RuntimeException('An unsafe connection target reached PDO.');
+        } catch (RuntimeException $exception) {
+            check(
+                str_contains($exception->getMessage(), 'Migrations'),
+                'Migration connection must reject unsafe targets before connecting.',
+            );
+        }
+    }
+
+    foreach (
+        [
+            [new DatabaseConfiguration('db.example.invalid', 3306, 'shared_web_template_dev', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci'), 'local'],
+            [$local, 'production'],
+            [new DatabaseConfiguration('127.0.0.1', 3306, 'other_schema', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci'), 'local'],
+        ] as [$target, $environmentName]
+    ) {
+        try {
+            Database::assertApprovedMigrationTarget($target, $environmentName);
+            throw new RuntimeException('An unsafe migration target was accepted.');
+        } catch (RuntimeException $exception) {
+            check(
+                str_contains($exception->getMessage(), 'Migrations'),
+                'Unsafe migration targets must fail with a generic safe message.',
+            );
+        }
+    }
+}];
+$tests[] = ['Migration inventory ordering, checksums, gaps, duplicates and safe paths', static function (): void {
+    $directory = sys_get_temp_dir() . '/migration-inventory-' . bin2hex(random_bytes(6));
+    if (!mkdir($directory, 0700)) {
+        throw new RuntimeException('Unable to create a temporary migration directory.');
+    }
+
+    try {
+        file_put_contents($directory . '/0001_first.sql', "CREATE TABLE a (id INT);\n");
+        file_put_contents($directory . '/0002_second-step.sql', "CREATE TABLE b (id INT);\n");
+        $existingMigrations = MigrationRunner::discoverMigrations(
+            dirname(__DIR__, 2) . '/database/migrations',
+        );
+        same(
+            [
+                '0001_create_schema_migrations_and_languages.sql',
+                '0002_create_rbac_users_and_sessions.sql',
+                '0003_create_settings_menus_and_legal.sql',
+                '0004_create_media_locations_pages_and_blocks.sql',
+                '0005_create_posts_events_cards_and_forms.sql',
+                '0006_create_revisions_audit_logs_and_redirects.sql',
+            ],
+            array_map(static fn ($migration): string => $migration->key, $existingMigrations),
+            'All six immutable repository migrations must be discoverable in order.',
+        );
+        foreach ($existingMigrations as $migration) {
+            same(
+                hash_file('sha256', $migration->path),
+                $migration->checksum,
+                'Each repository migration checksum must cover its raw bytes.',
+            );
+        }
+        $migrations = MigrationRunner::discoverMigrations($directory);
+        same(2, count($migrations), 'Both ordered migration files must be discovered.');
+        same('0001_first.sql', $migrations[0]->key, 'Migrations must sort by numeric order.');
+        same(hash('sha256', "CREATE TABLE a (id INT);\n"), $migrations[0]->checksum, 'Checksum must hash raw file bytes.');
+
+        file_put_contents($directory . '/0004_fourth.sql', "CREATE TABLE c (id INT);\n");
+        expectMigrationReason(
+            'MIGRATION_INVENTORY_INVALID',
+            static fn (): array => MigrationRunner::discoverMigrations($directory),
+            'Sequence gaps must fail.',
+        );
+        unlink($directory . '/0004_fourth.sql');
+        file_put_contents($directory . '/0001_duplicate.sql', "SELECT 2;\n");
+        expectMigrationReason(
+            'MIGRATION_INVENTORY_INVALID',
+            static fn (): array => MigrationRunner::discoverMigrations($directory),
+            'Duplicate numeric order must fail.',
+        );
+        unlink($directory . '/0001_duplicate.sql');
+        file_put_contents($directory . '/not-ordered.sql', "SELECT 3;\n");
+        expectMigrationReason(
+            'MIGRATION_INVENTORY_INVALID',
+            static fn (): array => MigrationRunner::discoverMigrations($directory),
+            'Malformed SQL filenames must fail.',
+        );
+        unlink($directory . '/not-ordered.sql');
+        file_put_contents($directory . '/0003_not-sql.txt', "SELECT 3;\n");
+        expectMigrationReason(
+            'MIGRATION_INVENTORY_INVALID',
+            static fn (): array => MigrationRunner::discoverMigrations($directory),
+            'Numbered migration files with a non-SQL extension must fail.',
+        );
+        unlink($directory . '/0003_not-sql.txt');
+
+        $outside = sys_get_temp_dir() . '/outside-migration-' . bin2hex(random_bytes(6)) . '.sql';
+        file_put_contents($outside, "SELECT 4;\n");
+        if (symlink($outside, $directory . '/0003_link.sql')) {
+            expectMigrationReason(
+                'MIGRATION_INVENTORY_INVALID',
+                static fn (): array => MigrationRunner::discoverMigrations($directory),
+                'Symlinked migrations must fail.',
+            );
+            unlink($directory . '/0003_link.sql');
+        }
+        unlink($outside);
+    } finally {
+        foreach (new FilesystemIterator($directory, FilesystemIterator::SKIP_DOTS) as $entry) {
+            unlink($entry->getPathname());
+        }
+        rmdir($directory);
+    }
+}];
+$tests[] = ['Migration runner lock lifecycle, ledger checks and partial DDL failure', static function (): void {
+    $directory = sys_get_temp_dir() . '/migration-runner-' . bin2hex(random_bytes(6));
+    if (!mkdir($directory, 0700)) {
+        throw new RuntimeException('Unable to create a temporary migration directory.');
+    }
+
+    try {
+        $firstSql = "CREATE TABLE example (id INT);\nINSERT INTO example VALUES (1);\n";
+        $secondSql = "ALTER TABLE example ADD COLUMN label VARCHAR(20);\n";
+        file_put_contents($directory . '/0001_first.sql', $firstSql);
+        file_put_contents($directory . '/0002_second.sql', $secondSql);
+        $inventory = MigrationRunner::discoverMigrations($directory);
+        $validLedger = [
+            ledgerRow($inventory[0], 'applied', 1),
+        ];
+
+        $successful = new FakeMigrationConnection([], true);
+        $successful->tableRows = [];
+        $result = (new MigrationRunner($successful, $directory))->run();
+        same(2, count($result->applied), 'Pending migrations must be applied in order.');
+        same(1, $successful->ledgerCreateCount, 'An empty approved schema must initialize the migration ledger.');
+        same([$firstSql, $secondSql], $successful->migrationSql, 'Migration SQL must be executed as raw whole files.');
+        same('app_migration_lock', $successful->lockNames[0] ?? null, 'The prescribed advisory lock must be acquired.');
+        same(15, $successful->lockTimeout, 'The advisory lock must use a 15 second timeout.');
+        same(1, $successful->releaseCount, 'An acquired lock must be released.');
+        same(
+            ['applied', 'applied'],
+            array_column($successful->ledgerWrites, ':status'),
+            'Successful steps must be recorded applied.',
+        );
+
+        $alreadyApplied = new FakeMigrationConnection($validLedger);
+        $resumeResult = (new MigrationRunner($alreadyApplied, $directory))->run();
+        same([$inventory[0]->key], $resumeResult->alreadyApplied, 'Validated ledger entries must be skipped.');
+        same([$inventory[1]->key], $resumeResult->applied, 'Only the next pending migration may run.');
+
+        $checksumMismatch = new FakeMigrationConnection($validLedger);
+        $checksumMismatch->ledgerRows[0]['checksum_sha256'] = str_repeat('0', 64);
+        expectMigrationReason(
+            'CHECKSUM_MISMATCH',
+            static fn (): mixed => (new MigrationRunner($checksumMismatch, $directory))->run(),
+            'Applied checksums must be verified.',
+        );
+        same(1, $checksumMismatch->releaseCount, 'Ledger validation failures must release the acquired lock.');
+
+        $unknownLedger = new FakeMigrationConnection([
+            array_replace($validLedger[0], ['migration_key' => '0999_unknown.sql']),
+        ]);
+        expectMigrationReason(
+            'MIGRATION_LEDGER_INVALID',
+            static fn (): mixed => (new MigrationRunner($unknownLedger, $directory))->run(),
+            'Unknown ledger entries must stop execution.',
+        );
+
+        $outOfOrderLedger = new FakeMigrationConnection([
+            ledgerRow($inventory[1], 'applied', 1),
+        ]);
+        expectMigrationReason(
+            'MIGRATION_LEDGER_INVALID',
+            static fn (): mixed => (new MigrationRunner($outOfOrderLedger, $directory))->run(),
+            'Applied ledger rows must be a contiguous ordered prefix.',
+        );
+
+        $duplicateLedger = new FakeMigrationConnection([
+            $validLedger[0],
+            $validLedger[0],
+        ]);
+        expectMigrationReason(
+            'MIGRATION_LEDGER_INVALID',
+            static fn (): mixed => (new MigrationRunner($duplicateLedger, $directory))->run(),
+            'Duplicate ledger entries must stop execution.',
+        );
+
+        $unknownStatusLedger = new FakeMigrationConnection([
+            array_replace($validLedger[0], ['status' => 'pending']),
+        ]);
+        expectMigrationReason(
+            'MIGRATION_LEDGER_INVALID',
+            static fn (): mixed => (new MigrationRunner($unknownStatusLedger, $directory))->run(),
+            'Unknown ledger statuses must stop execution.',
+        );
+
+        $failedLedger = new FakeMigrationConnection([
+            ledgerRow($inventory[0], 'failed', 1),
+        ]);
+        expectMigrationReason(
+            'MIGRATION_LEDGER_FAILED',
+            static fn (): mixed => (new MigrationRunner($failedLedger, $directory))->run(),
+            'Failed ledger states must stop execution.',
+        );
+
+        $malformedLedger = new FakeMigrationConnection([
+            array_replace($validLedger[0], ['batch_no' => 'bad']),
+        ]);
+        expectMigrationReason(
+            'MIGRATION_LEDGER_INVALID',
+            static fn (): mixed => (new MigrationRunner($malformedLedger, $directory))->run(),
+            'Malformed ledger values must stop execution.',
+        );
+
+        $malformedTimestampLedger = new FakeMigrationConnection([
+            array_replace($validLedger[0], ['applied_at' => 'not-a-datetime']),
+        ]);
+        expectMigrationReason(
+            'MIGRATION_LEDGER_INVALID',
+            static fn (): mixed => (new MigrationRunner($malformedTimestampLedger, $directory))->run(),
+            'Malformed ledger timestamps must stop execution.',
+        );
+
+        $untrackedTables = new FakeMigrationConnection([]);
+        $untrackedTables->tableRows = [['table_name' => 'users']];
+        expectMigrationReason(
+            'MIGRATION_LEDGER_INVALID',
+            static fn (): mixed => (new MigrationRunner($untrackedTables, $directory))->run(),
+            'A non-empty schema without a migration ledger must stop execution.',
+        );
+
+        $lockFailure = new FakeMigrationConnection([], false);
+        expectMigrationReason(
+            'MIGRATION_LOCK_FAILED',
+            static fn (): mixed => (new MigrationRunner($lockFailure, $directory))->run(),
+            'A failed lock acquisition must stop execution.',
+        );
+        same(0, $lockFailure->releaseCount, 'A lock that was not acquired must not be released.');
+
+        $ddlFailure = new FakeMigrationConnection([], true, 1);
+        expectMigrationReason(
+            'MIGRATION_FAILED',
+            static fn (): mixed => (new MigrationRunner($ddlFailure, $directory))->run(),
+            'A DDL failure must be explicit and must not retry.',
+        );
+        same(1, count($ddlFailure->migrationSql), 'A failed DDL step must not be retried.');
+        same(
+            'failed',
+            $ddlFailure->ledgerWrites[0][':status'] ?? null,
+            'A failed migration must not be marked applied.',
+        );
+        same(1, $ddlFailure->releaseCount, 'DDL failures must still release the acquired lock.');
+
+        $releaseFailure = new FakeMigrationConnection([], true);
+        $releaseFailure->releaseSucceeds = false;
+        expectMigrationReason(
+            'MIGRATION_LOCK_RELEASE_FAILED',
+            static fn (): mixed => (new MigrationRunner($releaseFailure, $directory))->run(),
+            'An unconfirmed lock release must be explicit.',
+        );
+
+        $ledgerWriteFailure = new FakeMigrationConnection([], true);
+        $ledgerWriteFailure->ledgerWriteSucceeds = false;
+        expectMigrationReason(
+            'MIGRATION_LEDGER_WRITE_FAILED',
+            static fn (): mixed => (new MigrationRunner($ledgerWriteFailure, $directory))->run(),
+            'A migration must not report success when its ledger write is unconfirmed.',
+        );
+        same(1, $ledgerWriteFailure->releaseCount, 'Ledger write failures must still release the acquired lock.');
+    } finally {
+        foreach (new FilesystemIterator($directory, FilesystemIterator::SKIP_DOTS) as $entry) {
+            unlink($entry->getPathname());
+        }
+        rmdir($directory);
+    }
+}];
+
+/**
+ * @param Closure(): mixed $operation
+ */
+function expectMigrationReason(string $reason, Closure $operation, string $message): void
+{
+    try {
+        $operation();
+    } catch (MigrationException $exception) {
+        same($reason, $exception->reason, $message);
+
+        return;
+    }
+
+    throw new RuntimeException($message);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function ledgerRow(App\Database\MigrationFile $migration, string $status, int $batch): array
+{
+    return [
+        'migration_key' => $migration->key,
+        'batch_no' => $batch,
+        'checksum_sha256' => $migration->checksum,
+        'execution_ms' => 1,
+        'status' => $status,
+        'error_message' => $status === 'failed' ? 'manual inspection required' : null,
+        'applied_by' => 'test',
+        'applied_at' => '2026-12-01 00:00:00.000',
+    ];
+}
+
+final class FakeMigrationConnection implements MigrationConnection
+{
+    /** @var list<array<string, mixed>> */
+    public array $ledgerRows;
+
+    /** @var list<array<string, mixed>> */
+    public array $tableRows = [['table_name' => 'schema_migrations']];
+
+    /** @var list<array<string, int|string|null>> */
+    public array $ledgerWrites = [];
+
+    /** @var list<string> */
+    public array $migrationSql = [];
+
+    /** @var list<string> */
+    public array $lockNames = [];
+
+    public int $lockTimeout = 0;
+
+    public int $releaseCount = 0;
+
+    public int $ledgerCreateCount = 0;
+
+    public bool $releaseSucceeds = true;
+
+    public bool $ledgerWriteSucceeds = true;
+
+    private int $migrationCalls = 0;
+
+    /**
+     * @param list<array<string, mixed>> $ledgerRows
+     */
+    public function __construct(
+        array $ledgerRows,
+        private readonly bool $lockSucceeds = true,
+        private readonly ?int $failOnMigrationNumber = null,
+    ) {
+        $this->ledgerRows = $ledgerRows;
+    }
+
+    public function fetchAllPrepared(string $sql, array $parameters = []): array
+    {
+        if (str_contains($sql, 'GET_LOCK')) {
+            $this->lockNames[] = (string) ($parameters[':lock_name'] ?? '');
+            $this->lockTimeout = (int) ($parameters[':timeout_seconds'] ?? 0);
+
+            return [['lock_acquired' => $this->lockSucceeds ? 1 : 0]];
+        }
+        if (str_contains($sql, 'RELEASE_LOCK')) {
+            $this->releaseCount++;
+
+            return [['lock_released' => $this->releaseSucceeds ? 1 : 0]];
+        }
+        if (str_contains($sql, 'information_schema.tables')) {
+            return $this->tableRows;
+        }
+        if (str_contains($sql, 'FROM schema_migrations')) {
+            return $this->ledgerRows;
+        }
+
+        throw new RuntimeException('Unexpected prepared query in test double.');
+    }
+
+    public function executePrepared(string $sql, array $parameters = []): int
+    {
+        if (!str_contains($sql, 'INSERT INTO schema_migrations')) {
+            throw new RuntimeException('Unexpected prepared write in test double.');
+        }
+        $this->ledgerWrites[] = $parameters;
+
+        return $this->ledgerWriteSucceeds ? 1 : 0;
+    }
+
+    public function executeMigrationSql(string $sql): void
+    {
+        $this->migrationCalls++;
+        $this->migrationSql[] = $sql;
+        if ($this->migrationCalls === $this->failOnMigrationNumber) {
+            throw new RuntimeException('Synthetic DDL failure');
+        }
+    }
+
+    public function createMigrationLedger(): void
+    {
+        $this->ledgerCreateCount++;
+    }
+}
 
 $passed = 0;
 foreach ($tests as [$name, $test]) {
@@ -169,4 +626,4 @@ foreach ($tests as [$name, $test]) {
     printf("[ OK ] %s\n", $name);
 }
 
-printf("Passed %d focused HTTP core tests.\n", $passed);
+printf("Passed %d focused unit tests.\n", $passed);

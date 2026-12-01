@@ -1,7 +1,7 @@
 # Decision 0002: Local Database Migration and Seed Policy
 
 - **Date:** 2026-12-01
-- **Status:** Accepted for Milestone 1; implementation plan approval pending
+- **Status:** Accepted for Milestone 1; implementation plan approved
 - **Scope:** Local development database setup, migration execution, seed safety, and future schema reconciliation
 - **Owner:** Project owner
 

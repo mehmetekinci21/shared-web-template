@@ -1,6 +1,6 @@
 # Shared-Web Genel CMS Temeli — Ürün ve İlk Dilim Şartnamesi
 
-- **Durum:** Milestone 1 planı onaylandı; HTTP çekirdek dilimi yerelde uygulandı ve doğrulandı; DB dilimi başlamadı
+- **Durum:** Milestone 1 planı onaylandı; HTTP çekirdeği GitHub'a gönderildi; PDO/migration runner DB bağlantısı olmadan uygulandı ve doğrulandı; migration/seed çalıştırılmadı
 - **Tarih:** 2026-12-01
 - **Profil:** `shared-web`
 - **Kaynak:** `AGENTS.md`, `AGENT_PLAYBOOK.md`, kabul edilmiş mimari kararlar ve ilgili `skills/` sözleşmeleri

@@ -1,6 +1,6 @@
 # Milestone 1 — Implementation Plan
 
-- **Status:** Approved — branch and planning commit complete; HTTP core implemented and locally verified; database work not started
+- **Status:** Approved — HTTP core pushed; PDO/migration runner implemented and verified without database access; no migration or seed run
 - **Date:** 2026-12-01
 - **Specification:** `docs/SPEC.md`
 - **Accepted decisions:** `docs/decisions/0001-canonical-source-layout.md`, `docs/decisions/0002-local-db-migration-and-seed-policy.md`, `docs/decisions/0003-http-core-contract.md`
@@ -14,8 +14,8 @@
 - No remote/staging/production DB, push, deploy, real personal/KVKK data, or secret in source/logs/arguments.
 - Never edit existing migrations `0001`–`0006`; a CMS schema reconciliation requires a separately approved forward migration.
 - Do not run `core_seed.php` until focused tests prove idempotency and administrator customization preservation. Do not run `demo_seed.php`.
-- The prior layout reorganization is committed in `0977e78`. Planning records are committed in `e6d9729`; implementation changes remain local and uncommitted pending final review.
-- Work on `feature/shared-web-core`; do not push.
+- The prior layout reorganization is committed in `0977e78`, planning records in `e6d9729`, and the HTTP core in `26a6e8b` on `origin/feature/shared-web-core`.
+- Work on `feature/shared-web-core`; the owner explicitly authorized the HTTP push only. The DB runner remains local and unpushed.
 
 ## Ordered tasks
 
@@ -39,7 +39,7 @@
 
 ### 2. Implementing the HTTP core
 
-- **Status:** Implemented and locally verified.
+- **Status:** Implemented, verified, committed and pushed — `26a6e8b`.
 - **Files:** `private/src/Core/Request.php`, `private/src/Core/Response.php`, `private/src/Core/Router.php`, `public/api.php`, the API-specific routing rule in `public/.htaccess`, focused tests under `tests/Unit/` and `tests/Smoke/`.
 - **Actions:** Implement bounded request parsing, exact method/path routing, the standard response envelope, sanitized top-level errors, and `/api/v1/health`. Keep 1 MiB as the proposed default body cap, injectable for tests; support JSON and URL-encoded bodies, not multipart.
 - **Acceptance:** Approved `docs/SPEC.md` cases pass, including malformed/oversize input, unsupported media type, 404/405 with `Allow`, `HEAD`, JSON encoding failure, and no internal details in responses. Health reveals no database or deployment details.
@@ -48,9 +48,10 @@
 
 ### 3. Implementing PDO configuration and the migration runner without DB access
 
+- **Status:** Implemented and locally verified; no database connection or DDL was attempted.
 - **Files:** `private/src/Core/Database.php`, `private/src/Database/MigrationRunner.php`, `scripts/migrate.php`, and focused tests under `tests/Unit/`.
 - **Actions:** Use PHP process environment with existing `DB_*` names, PDO MySQL strict settings, ordered migration discovery, raw-file SHA-256, ledger validation, advisory lock release in `finally`, and explicit failure on partial DDL. Keep `Pdo\Mysql::ATTR_MULTI_STATEMENTS` disabled for runtime connections; enable it only on the separate migration connection used for trusted repository migration files. Do not write a generic semicolon splitter. Keep provisioning, migration, and future runtime credentials separate. Add no `.env` loader or package in this slice.
-- **Acceptance:** Missing/malformed configuration fails explicitly without printing secrets; tests cover ordering, gaps/duplicates, checksums, applied-ledger validation, lock release, and failure paths. All six existing migration files are tested using the dedicated migration connection. The runner refuses non-local integration targets and never auto-drops or retries.
+- **Acceptance:** Missing/malformed configuration fails explicitly without printing secrets; tests cover ordering, gaps/duplicates, checksums, applied-ledger validation, lock release, and failure paths. All six existing migration files are inventoried and checksummed without DDL; MySQL execution is deferred to task 4 and its preconditions. The runner refuses non-local integration targets and never auto-drops or retries.
 - **Verification:** Native unit tests, PHP lint, PHPStan Level 10, audit; no database connection in this task.
 - **Rollback impact:** Revert code only; no migration has run.
 
@@ -73,4 +74,4 @@
 
 ## Approval gate
 
-The owner approved this plan before implementation. Local commits are authorized; push, deployment, remote database operations, seed execution, destructive recovery, and schema deletion remain unauthorized.
+The owner approved this plan before implementation and explicitly authorized pushing the HTTP core commit `26a6e8b`. Local commits are authorized; further pushes, deployment, database connection/migration, seed execution, destructive recovery, and schema deletion require separate approval and stated preconditions.
