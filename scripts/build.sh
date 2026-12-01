@@ -36,15 +36,27 @@ RELEASE_ROOT="${PROJECT_ROOT}/release"
 REL_PUBLIC="${RELEASE_ROOT}/${TARGET_PUBLIC_DIR}"
 REL_PRIVATE="${RELEASE_ROOT}/private"
 
-rm -rf "$REL_PUBLIC" "$REL_PRIVATE"
-mkdir -p "$REL_PUBLIC" "$REL_PRIVATE"
-
 if [[ "$CLEAN_ONLY" -eq 1 ]]; then
+  rm -rf "$REL_PUBLIC" "$REL_PRIVATE"
   rm -f "${PROJECT_ROOT}/public/assets/js/"*.bundle.js "${PROJECT_ROOT}/public/assets/js/"*.bundle.js.map \
         "${PROJECT_ROOT}/public/assets/css/"*.bundle.css "${PROJECT_ROOT}/public/assets/css/"*.bundle.css.map
   log_ok "Derleme ciktilari temizlendi."
   exit 0
 fi
+
+for required_path in "public" "private" "database/migrations" "database/seeds"; do
+  if [[ ! -d "${PROJECT_ROOT}/${required_path}" ]]; then
+    log_err "Build icin gerekli kaynak dizin eksik: ${required_path}"
+    exit 1
+  fi
+done
+
+for required_file in "database/seeds/core_seed.php" "database/seeds/demo_seed.php"; do
+  if [[ ! -f "${PROJECT_ROOT}/${required_file}" ]]; then
+    log_err "Build icin gerekli kaynak dosya eksik: ${required_file}"
+    exit 1
+  fi
+done
 
 ESBUILD_BIN=""
 if [[ -x "${PROJECT_ROOT}/bin/esbuild" ]]; then
@@ -71,8 +83,31 @@ fi
 [[ -f "$JS_ENTRY" ]] && "$ESBUILD_BIN" "$JS_ENTRY" "${ESBUILD_COMMON[@]}" --outfile="$JS_OUT"
 [[ -f "$CSS_ENTRY" ]] && "$ESBUILD_BIN" "$CSS_ENTRY" "${ESBUILD_COMMON[@]}" --outfile="$CSS_OUT"
 
+rm -rf "$REL_PUBLIC" "$REL_PRIVATE"
+mkdir -p "$REL_PUBLIC" "$REL_PRIVATE"
+
 cp -a "${PROJECT_ROOT}/public/." "$REL_PUBLIC/"
 cp -a "${PROJECT_ROOT}/private/." "$REL_PRIVATE/"
+mkdir -p "${REL_PRIVATE}/database" "${REL_PRIVATE}/config"
+cp -a "${PROJECT_ROOT}/database/." "${REL_PRIVATE}/database/"
+if [[ -d "${PROJECT_ROOT}/config" ]]; then
+  cp -a "${PROJECT_ROOT}/config/." "${REL_PRIVATE}/config/"
+fi
+
+if [[ ! -f "${REL_PRIVATE}/database/seeds/core_seed.php" || ! -f "${REL_PRIVATE}/database/seeds/demo_seed.php" ]]; then
+  log_err "Release paketinde core/demo seed dosyalari eksik."
+  exit 1
+fi
+
+if find "$REL_PUBLIC" -type f \( -name ".env" -o -name ".env.local" -o -name "*.key" -o -name "*.pem" -o -name "*.sql" \) -print -quit | grep -q .; then
+  log_err "Public release paketinde gizli dosya veya veritabani kaynagi bulundu."
+  exit 1
+fi
+
+if find "$REL_PRIVATE" -type f \( -name ".env" -o -name ".env.local" -o -name "*.key" -o -name "*.pem" \) -print -quit | grep -q .; then
+  log_err "Private release paketinde paketlenmemesi gereken gizli dosya bulundu."
+  exit 1
+fi
 
 rm -rf "${REL_PRIVATE}/storage/logs/"* "${REL_PRIVATE}/storage/cache/"* "${REL_PRIVATE}/storage/tmp/"* "${REL_PRIVATE}/storage/sessions/"* 2>/dev/null || true
 find "$RELEASE_ROOT" -name ".DS_Store" -delete 2>/dev/null || true

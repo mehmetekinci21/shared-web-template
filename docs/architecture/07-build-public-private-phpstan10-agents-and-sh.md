@@ -32,15 +32,15 @@ Paylaşımlı sunucularda (cPanel, Plesk, DirectAdmin veya özel web kökleri) w
 
 ### 3.2 `private` Çıktısı -> Sunucuda Üst Dizin (`private` / Uygulama Kökü) İçine Yüklenecekler
 
-* Uygulama çekirdeği (`src/`, `config/` şablonları ve ortam yükleyicisi).
-* Veritabanı migrasyonları (`database/migrations/*.sql`) ve tohumlama betikleri (`database/seeds/*.php`).
+* Uygulama çekirdeği (`private/src/`, `private/locales/`, `private/templates/`); gizli olmayan kök proje yapılandırması (`config/`) release private paketine eşlenir.
+* Depo kaynağındaki veritabanı migrasyonları (`database/migrations/*.sql`) ve tohumlama betikleri (`database/seeds/*.php`), dağıtım paketinde `release/private/database/` altında bulunur.
 * Zamanlanmış görev giriş noktası (`cron/run.php`).
 * Özel / yetkiye tabi yüklenen dosyalar (`storage/private_uploads/...`), uygulama logları (`storage/logs/...`), önbellekler (`storage/cache/...`) ve sistem/uygulama yedekleri (`storage/backups/...`).
 * **Güvenlik kuralı:** `private` dizini web kökünün üstünde konumlandırılır; ayrıca sunucu seviyesinde doğrudan HTTP erişimini reddeden kurallarla korunur.
 
 ### 3.3 Dağıtım Paketi (`release/`) Hazırlama ve Doğrulama
 
-* Build çıktısı `build/release/` altında `public/` ve `private/` olarak ayrı klasörler halinde üretilir.
+* Build çıktısı `release/<TARGET_PUBLIC_DIR>/` ve `release/private/` olarak ayrı klasörlerde üretilir. Kaynak `public/` içeriği web paketi, kaynak `private/` + `database/` + gizli olmayan `config/` içeriği private pakettir.
 * Paket doğrulama adımı; `public/` içinde gizli anahtar, `.env`, `.git` veya `private` kaynak sızıntısı olup olmadığını tarar, `private/` içinde gerekli dizinlerin ve çalıştırılabilir/okunabilir izinlerin tutarlılığını kontrol eder.
 * Canlı yayına geçişte önce yedek alınır, ardından `private/` (üst dizin) ve `html_public` / `public_html` (web dizini) güncellenir, migrasyonlar ve idempotent `core` seed çalıştırılır ve sürüm/önbellek anahtarları yenilenir.
 
@@ -89,7 +89,7 @@ Proje kökünde yer alan modüler `.sh` betikleri (örneğin `scripts/env.sh`, `
 
 ### 7.3 Build Etme ve Gerekli Yapıyı Oluşturma
 
-* **Gerekli Yapıyı Oluşturma (`init` / `scaffold`):** Depo veya yeni proje dizin yapısını (`docs/`, `skills/`, `database/migrations/`, `database/seeds/`, `backend/`, `frontend/`, `scripts/`, `storage/`, `build/`) eksiksiz oluşturur; `.gitignore` ve `.env.example` gibi temel dosyaları güvence altına alır.
+* **Gerekli Yapıyı Oluşturma (`init` / `scaffold`):** Depo veya yeni proje dizin yapısını (`docs/`, `skills/`, `database/migrations/`, `database/seeds/`, `public/`, `private/`, `config/`, `scripts/`, `tests/`, `release/`) oluşturur; `.gitignore` ve `.env.example` gibi temel dosyaları güvence altına alır. `backend/` ve `frontend/` paralel kaynak kökleri oluşturulmaz.
 * **Build Etme (`build`):** `esbuild` binary ile frontend JS/CSS/PWA varlıklarını derler, sürüm etiketlerini günceller ve `html_public` / `public_html` (`public`) ile üst dizin (`private`) çıktı paketini hazırlar.
 
 ### 7.4 Kod, Tip, Mimari ve Güvenlik Denetimi (`audit` / `check`)

@@ -3,9 +3,13 @@ parameters:
   tmpDir: .phpstan-cache
   paths:
     - private/src
+    - private/cron
+    - private/templates
+    - public
     - database
   excludePaths:
     - private/storage/*
+    - private/uploads/*
     - release/*
   checkExplicitMixed: true
   reportUnmatchedIgnoredErrors: true

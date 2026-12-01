@@ -1,0 +1,20 @@
+{
+  "projectSlug": "shared-web-template",
+  "repository": {
+    "url": "https://github.com/mehmetekinci21/shared-web-template.git",
+    "defaultBranch": "main"
+  },
+  "runtime": {
+    "phpMinVersion": "8.5",
+    "mysqlMinVersion": "8.4",
+    "jsStandard": "ES2026+",
+    "domMode": "Light DOM Web Components",
+    "externalRuntimeDependencies": false
+  },
+  "build": {
+    "bundler": "esbuild-binary",
+    "targetPublicDir": "html_public",
+    "privateDirName": "private",
+    "phpstanLevel": 10
+  }
+}

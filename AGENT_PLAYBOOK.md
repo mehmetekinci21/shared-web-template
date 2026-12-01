@@ -13,6 +13,27 @@ Bu doküman, projede üretilen **9 adet `.md` dosyasının** hangi sırayla okun
 
 Amaç; oturumlar arasında bağlam kopukluğunu önlemek, ajanların kopya/kopuk ortamlara sapmadan doğrudan ana depoda çalışmasını sağlamak ve hiçbir teknik kuralı özetleyip eksiltmeden uygulamaktır.
 
+## 1.1 Ajanın Başlangıç ve Dosya Seçim Yolu
+
+1. Depo kurallarını ve profili `AGENTS.md` dosyasından doğrula.
+2. Bu rehberdeki okuma sırasını ve proje aşamalarını uygula.
+3. Kabul edilmiş dizin kararları için `docs/decisions/` kayıtlarını kontrol et.
+4. Görevin alanına göre aşağıdaki 1–8 numaralı skill belgelerinden ilgili olanları oku. Veri tabanı, API/CMS veya paylaşımlı hosting/build işlerinde ilgili çapraz bağlantıları da oku; Parça 7 build/dağıtım değişikliklerinde zorunludur.
+5. Uygulama kodunu `private/src/`, `private/cron/` veya `public/` altındaki ilgili modülde geliştir. Şema değişikliği `database/migrations/` altında yeni sıra numarası alır; seed değişikliği `database/seeds/` altındadır. Bunları çalıştırılabilir runtime kodu varmış gibi varsayma: henüz uygulanmamış özellikler ilgili skill'den başlayarak dilim dilim geliştirilir.
+6. `scripts/scaffold.sh` yalnızca yeni/boş türetilmiş proje iskeleti içindir. Var olan depoda önce `--dry-run` çalıştır; mevcut dosyaları `--force` ile ezme.
+
+## 1.2 Kanonik Kaynak ve Dağıtım Yerleşimi
+
+`docs/decisions/0001-canonical-source-layout.md` ile seçilen tek kaynak yerleşimi:
+
+- `public/`: web kökü giriş noktaları, tarayıcı varlıkları ve açık medya.
+- `private/src/`, `private/cron/`, `private/locales/`, `private/templates/`, `private/storage/`, `private/uploads/private/`: web kökü dışındaki uygulama ve runtime dosyaları.
+- `database/migrations/` ve `database/seeds/`: sürümlü kaynak; build çıktısında `release/private/database/` altına paketlenir.
+- `config/`: gizli olmayan proje yapılandırması; build çıktısında `release/private/config/` altına paketlenir.
+- `docs/`, `skills/`, `scripts/`, `tests/`: depo dokümantasyonu, sözleşmeler, otomasyon ve doğrulama.
+- `release/<html_public|public_html>/` ile `release/private/`: build tarafından üretilen, kaynak olmayan dağıtım paketi.
+- `bin/esbuild`: isteğe bağlı yerel binary; repoya commit edilmez.
+
 ---
 
 ## 2. 9 `.md` Dosyasının Envanteri, Okuma Sırası ve İlişki Haritası
@@ -93,7 +114,7 @@ Ajan veya geliştirici, projeyi tek seferde düzensiz bir yığın olarak üretm
 
 ```text
 Bu projede doğrudan https://github.com/mehmetekinci21/shared-web-template.git deposuna bağlı çalışma alanında tam yetkiyle çalış.
-Önce docs/AGENT_PLAYBOOK.md dosyasındaki 1..9 okuma sırasına göre ilgili şartnameleri incele.
+Önce kökteki AGENT_PLAYBOOK.md dosyasındaki 1..9 okuma sırasına göre ilgili şartnameleri incele.
 Kurallar:
 - Harici runtime/CSS/JS paket veya framework kullanma; derlemeyi esbuild binary ile yap.
 - PHP 8.5 (declare(strict_types=1);) ve MySQL 8.4 kullan; PHPStan level 10 hatasız olmalı.

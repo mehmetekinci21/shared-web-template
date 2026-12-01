@@ -20,58 +20,39 @@ Maintain a consistent directory layout across the master template repository and
 
 ```text
 repo-root/
+├── AGENTS.md
+├── AGENT_PLAYBOOK.md
 ├── README.md
 ├── .env.example
 ├── .gitignore
-├── docs/
-│   └── architecture/
-│       ├── 01-core-pwa-webview-permissions.md
-│       ├── 02-db-schema-i18n-rbac-legal.md
-│       ├── 03-api-search-grid-media-picker.md
-│       ├── 04-players-tts-map-dynamic-forms.md
-│       ├── 05-ui-catalog-slider-cards-menus-viewer.md
-│       └── 06-shared-hosting-cron-cache-risky-ops.md
-├── skills/
-│   ├── core-pwa-webview/
-│   │   └── SKILL.md
-│   ├── db-migration-i18n-rbac/
-│   │   └── SKILL.md
-│   ├── cms-grid-search-media/
-│   │   └── SKILL.md
-│   ├── media-tts-map-forms/
-│   │   └── SKILL.md
-│   ├── ui-components-catalog/
-│   │   └── SKILL.md
-│   ├── hosting-cron-risky-ops/
-│   │   └── SKILL.md
-│   ├── php85-backend-foundation/
-│   │   └── SKILL.md
-│   └── repo-assembly-and-delivery/
-│       └── SKILL.md
+├── phpstan.neon.dist
+├── config/
+│   └── project.json
 ├── database/
 │   ├── migrations/
-│   │   ├── 0001_create_schema_migrations_and_languages.sql
-│   │   ├── 0002_create_rbac_users_and_sessions.sql
-│   │   ├── 0003_create_settings_menus_and_legal.sql
-│   │   ├── 0004_create_media_locations_pages_and_blocks.sql
-│   │   ├── 0005_create_posts_events_cards_and_forms.sql
-│   │   └── 0006_create_revisions_audit_logs_and_redirects.sql
 │   └── seeds/
-│       ├── core_seed.php
-│       └── demo_seed.php
-├── backend/
-│   ├── config/
-│   ├── public/
+├── docs/
+│   ├── agent-rules/
+│   ├── architecture/
+│   └── decisions/
+├── private/
+│   ├── cron/
+│   ├── locales/
 │   ├── src/
-│   └── cron/
-└── frontend/
-    └── src/
-        ├── core/
-        ├── components/
-        ├── modules/
-        ├── pwa/
-        └── styles/
+│   ├── storage/
+│   ├── templates/
+│   └── uploads/private/
+├── public/
+│   ├── assets/
+│   └── uploads/public/
+├── scripts/
+├── skills/                      # eight module SKILL.md files
+├── tests/
+├── bin/                         # optional local esbuild binary; not committed
+└── release/                     # generated deployment package; not hand-edited
 ```
+
+`public/` and `private/` are the canonical runtime source boundary. Frontend entrypoints live in `public/assets/`; PHP code lives in `private/src/`. The versioned `database/` source is copied into `release/private/database/`, and non-secret `config/` is copied into `release/private/config/`. Do not create parallel `backend/` or `frontend/` source roots. The accepted layout is recorded in `docs/decisions/0001-canonical-source-layout.md`.
 
 ## 3. Incremental Scaffolding & Delivery Workflow
 
@@ -133,12 +114,12 @@ When starting a new client or internal web/CMS/PWA project from the master repos
 
 ## 6. Assembly & Delivery Inventory (Parça 8)
 
-| Artifact / Practice | Role | Responsibilities | 
-| ----- | ----- | ----- | 
-| Standard Repo Layout | Directory Blueprint | Separates `docs/architecture/`, `skills/`, `database/migrations/`, `database/seeds/`, `backend/`, and `frontend/` cleanly | 
-| 6-Stage Delivery Sequence | Execution Roadmap | Moves from core PWA/WebView and DB/i18n/RBAC through CMS grid/media, media/TTS/map/forms, UI catalog, and hosting/risky ops | 
-| New Project Bootstrap Steps | Onboarding Standard | Safe `.env` setup, ordered migrations, idempotent `core` seed, optional `demo` seed cleanup, KVKK/menu/form customization | 
-| Backporting & Repo Hygiene | Maintenance Standard | Keeps public GitHub repos free of secrets/PII while feeding reusable improvements back into the master template | 
+| Artifact / Practice | Role | Responsibilities |
+| ----- | ----- | ----- |
+| Standard Repo Layout | Directory Blueprint | Separates agent guidance, `docs/`, `skills/`, `database/`, browser-accessible `public/`, private `private/`, scripts, tests and generated release output |
+| 6-Stage Delivery Sequence | Execution Roadmap | Moves from core PWA/WebView and DB/i18n/RBAC through CMS grid/media, media/TTS/map/forms, UI catalog, and hosting/risky ops |
+| New Project Bootstrap Steps | Onboarding Standard | Safe `.env` setup, ordered migrations, idempotent `core` seed, optional `demo` seed cleanup, KVKK/menu/form customization |
+| Backporting & Repo Hygiene | Maintenance Standard | Keeps public GitHub repos free of secrets/PII while feeding reusable improvements back into the master template |
 
 ## 7. Edge Cases & Verification Checklist
 

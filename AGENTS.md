@@ -2,6 +2,8 @@
 
 - Canonical repository: https://github.com/mehmetekinci21/shared-web-template.git
 - Stack profile: `shared-web`
+- Start with `README.md`, then follow the file-selection and reading order in `AGENT_PLAYBOOK.md`.
+- The accepted source layout is recorded in `docs/decisions/0001-canonical-source-layout.md`.
 - Runtime: PHP 8.5+, MySQL 8.4+, semantic HTML5, modern CSS, Vanilla JavaScript ES2026+, Light DOM Web Components.
 - Every PHP file begins with `declare(strict_types=1);`.
 - Use PDO prepared statements. Never concatenate untrusted SQL values.
@@ -11,3 +13,4 @@
 - Preserve TR, EN, KU-KMR, KU-ZZA, KU-CKB and LTR/RTL behavior.
 - Keep API responses in the `{ ok, data, meta, error }` contract.
 - Never commit `.env`, credentials, API keys, private uploads, logs, backups or real KVKK data.
+- Do not commit, push, deploy, or run remote migrations unless the user explicitly authorizes that operation.
