@@ -3,7 +3,7 @@
 - **Status:** Approved — HTTP core pushed; PDO/migration runner implemented and verified without database access; no migration or seed run
 - **Date:** 2026-12-01
 - **Specification:** `docs/SPEC.md`
-- **Accepted decisions:** `docs/decisions/0001-canonical-source-layout.md`, `docs/decisions/0002-local-db-migration-and-seed-policy.md`, `docs/decisions/0003-http-core-contract.md`
+- **Accepted decisions:** `docs/decisions/0001-canonical-source-layout.md`, `docs/decisions/0002-local-db-migration-and-seed-policy.md`, `docs/decisions/0003-http-core-contract.md`, `docs/decisions/0004-mysql84-utf8mb4-collation.md`
 - **Current baseline:** `0977e78` (`feat: establish canonical source layout and agent repository access guidelines`) is on `main`; approved planning records are committed as `e6d9729` on `feature/shared-web-core`.
 - **Target local schema:** `shared_web_template_dev` — owner confirmed new/empty and local-only; if it exists or cannot be verified empty, stop.
 
@@ -12,7 +12,7 @@
 - Keep the selected `shared-web` profile and `public/` + `private/` boundary.
 - Work in small, independently testable slices; no new runtime, framework, or test dependencies.
 - No remote/staging/production DB, push, deploy, real personal/KVKK data, or secret in source/logs/arguments.
-- Never edit existing migrations `0001`–`0006`; a CMS schema reconciliation requires a separately approved forward migration.
+- Never edit existing migrations `0001`–`0006`; schema reconciliation uses a separately approved forward migration.
 - Do not run `core_seed.php` until focused tests prove idempotency and administrator customization preservation. Do not run `demo_seed.php`.
 - The prior layout reorganization is committed in `0977e78`, planning records in `e6d9729`, and the HTTP core in `26a6e8b` on `origin/feature/shared-web-core`.
 - Work on `feature/shared-web-core`; the owner explicitly authorized the HTTP push only. The DB runner remains local and unpushed.
@@ -57,21 +57,31 @@
 
 ### 4. Creating and migrating the approved local schema
 
-- **Preconditions:** This plan is approved; the local endpoint is confirmed; `shared_web_template_dev` is verified absent/new and empty; a local provisioning/migration account is available through a secure method. Do not use any credential previously pasted into chat; the owner must rotate it privately or provision the scoped account. If any condition fails, stop and ask.
-- **Files:** No new schema migration file; execute existing `database/migrations/0001`–`0006` through the tested runner.
-- **Actions:** Provision only the named local schema and a schema-scoped migration account; enter any elevated credential only through a secure prompt, use it only for local provisioning, and never place it in application code. Apply migrations in order. Do not seed.
-- **Acceptance:** The migration ledger records all six checksums and applied states; a second check is a no-op; no other schema is changed; public/private release boundaries remain intact.
-- **Verification:** Local MySQL 8.4 integration check and read-only schema/ledger verification. On any partial DDL or checksum issue, stop for human inspection.
+- **Preconditions:** The owner authorized the local migration after implementation. The endpoint must be loopback; `shared_web_template_dev` must be MySQL 8.4+, empty, and use the canonical collation; the migration account must be non-root, scoped only to this schema, and have only the required scoped `CREATE`, `ALTER`, `SELECT`, `INSERT`, and `REFERENCES` privileges. The migration connection now checks server version and exact grants; the runner checks `0007`'s approved fingerprint, exact table inventory, and empty application tables immediately before conversion. Quiesce application and other writers for the entire check-and-convert window; `GET_LOCK` serializes migration runners only. The project-configured account previously failed the scope preflight. The available DB-client session is root with global grants and is not acceptable; it also did not establish a loopback endpoint. Do not use any credential previously pasted into chat. If any precondition fails, stop without DDL.
+- **Files:** Execute `database/migrations/0001`–`0007` through the tested runner after the owner-authorized preconditions pass.
+- **Actions:** Provision only the named local schema and a schema-scoped migration account; enter any elevated credential only through a secure prompt, use it only for local provisioning, and never place it in application code. Apply migrations `0001`–`0007` in order. Do not seed.
+- **Acceptance:** The migration ledger records all seven checksums and applied states; a second check is a no-op; no other schema is changed; public/private release boundaries remain intact.
+- **Verification:** MySQL 8.4+ integration check and read-only schema/ledger verification after the account is scoped only to the target schema. On any partial DDL or checksum issue, stop for human inspection.
 - **Rollback impact:** No automatic rollback or schema drop. Recovery is an explicit, separately approved operation; preserve the local schema for diagnosis.
 
-### 5. Deferring seed repair and schema reconciliation
+### 5. Deferring seed repair and unrelated schema reconciliation
 
-- **Files:** Future, separately scoped tests and seed code; a future migration `0007+` only after a reviewed data-model decision.
+- **Files:** Future, separately scoped tests and seed code; future model changes use a new migration only after a reviewed data-model decision.
 - **Actions:** First add tests that demonstrate current core-seed duplicate/reset behavior. Correct idempotency and required seed coverage in a separate approved slice. Reconcile migration/skill differences before implementing dependent CMS services.
 - **Acceptance:** Core seed reruns preserve administrator edits and do not duplicate records. Any schema change uses a new immutable migration and has explicit privacy/retention review.
 - **Verification:** Disposable approved test schema with synthetic data only; never use production or real personal/KVKK records.
 - **Rollback impact:** Seed source changes can be reverted; applied schema changes require a forward migration, not editing an applied migration.
 
+### 6. Approved MySQL 8.4+ collation conversion
+
+- **Status:** Implemented and locally tested; migration `0007` has not been run because the project-configured account failed the scope preflight and the available DB-client session is root with global grants.
+- **Files:** `database/migrations/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql`, `private/src/Database/MigrationRunner.php`, `private/src/Core/Database.php`, `tests/Unit/run.php`, `scripts/scaffold.sh`, `.env.example` only if its DB collation is not already aligned, `docs/decisions/0004-mysql84-utf8mb4-collation.md`, `docs/SPEC.md`, this file, `skills/db-migration-i18n-rbac/SKILL.md`, and `skills/hosting-cron-risky-ops/SKILL.md`.
+- **Actions:** Require canonical `utf8mb4_0900_ai_ci`; preserve the fixed local target/root-account restrictions; set the fixed schema default and convert the exact 34 tables from `0001`–`0006` parent-first, including `schema_migrations`, with foreign-key checks disabled only for the conversion.
+- **Acceptance:** `0001`–`0006` remain byte-for-byte unchanged; tests verify canonical collation, exact 34-table source/conversion coverage, parent-first dependencies, and contiguous `0001`–`0007` inventory. Documentation restricts this collation to MySQL 8.4+ and states MariaDB support is unapproved absent a separate decision.
+- **Failure policy:** DDL partial failure is manual-inspection-only. Do not retry, roll back, or drop the schema. No database access, `scripts/migrate.php`, or database DDL is part of this implementation.
+- **Verification:** Focused local unit tests, PHP lint, PHPStan Level 10, and repository audit; no MySQL integration is claimed until the account scope is corrected and the approved local migration is executed.
+- **Rollback impact:** Source can be revised before execution. After any DDL starts, no automatic rollback; stop for explicit human inspection.
+
 ## Approval gate
 
-The owner approved this plan before implementation and explicitly authorized pushing the HTTP core commit `26a6e8b`. Local commits are authorized; further pushes, deployment, database connection/migration, seed execution, destructive recovery, and schema deletion require separate approval and stated preconditions.
+The owner approved this plan, authorized local execution of migrations `0001`–`0007` after all preconditions pass, and explicitly authorized pushing only the HTTP core commit `26a6e8b`. The current out-of-scope migration-account grant blocks DDL. Further pushes, deployment, seed execution, destructive recovery, and schema deletion still require separate approval and stated preconditions.

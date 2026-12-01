@@ -80,7 +80,7 @@ final class PdoMigrationConnection implements MigrationConnection
           PRIMARY KEY (`id`),
           UNIQUE KEY `uq_schema_migrations_key` (`migration_key`),
           KEY `idx_schema_migrations_status_applied` (`status`, `applied_at`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
         SQL;
 
     public function __construct(private readonly PDO $pdo)
@@ -148,6 +148,9 @@ final class MigrationRunner
     public const string APPROVED_SCHEMA = Database::APPROVED_MIGRATION_SCHEMA;
     private const string LOCK_NAME = 'app_migration_lock';
     private const int LOCK_TIMEOUT_SECONDS = 15;
+    private const string COLLATION_MIGRATION_KEY = '0007_convert_collation_to_utf8mb4_0900_ai_ci.sql';
+    private const string COLLATION_MIGRATION_SHA256 = '996d10e08d3a2292cc1b46eada3d6ee11d1b71ffe1a3ffe74ce61283d18b4c80';
+    private const int COLLATION_TABLE_COUNT = 34;
     private const string APPLIED_LEDGER_QUERY = <<<'SQL'
         SELECT migration_key, batch_no, checksum_sha256, execution_ms, status, error_message, applied_by, applied_at
         FROM schema_migrations
@@ -383,6 +386,16 @@ final class MigrationRunner
         $applied = [];
         for ($index = $alreadyAppliedCount, $count = count($migrations); $index < $count; $index++) {
             $migration = $migrations[$index];
+            if ($migration->sequence === 7) {
+                if ($migration->key !== self::COLLATION_MIGRATION_KEY) {
+                    throw new MigrationException(
+                        'COLLATION_MIGRATION_SCOPE_INVALID',
+                        'Migration 0007 must retain its approved filename.',
+                    );
+                }
+                $this->assertApprovedCollationMigration($migration);
+                $this->assertEmptyCollationTarget($migration->contents, $schemaName);
+            }
             $startedAt = hrtime(true);
 
             try {
@@ -519,6 +532,80 @@ final class MigrationRunner
         }
 
         return [$expectedIndex, $lastBatch];
+    }
+
+    private function assertEmptyCollationTarget(string $migrationSql, string $schemaName): void
+    {
+        preg_match_all(
+            '/^ALTER TABLE `shared_web_template_dev`\.`([A-Za-z0-9_]+)` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;$/m',
+            $migrationSql,
+            $matches,
+        );
+        $conversionTables = $matches[1];
+        if (
+            count($conversionTables) !== self::COLLATION_TABLE_COUNT
+            || count(array_unique($conversionTables)) !== self::COLLATION_TABLE_COUNT
+        ) {
+            throw new MigrationException(
+                'COLLATION_MIGRATION_SCOPE_INVALID',
+                'Collation migration does not match the approved table scope.',
+            );
+        }
+
+        $actualRows = $this->connection->fetchAllPrepared(
+            'SELECT TABLE_NAME AS table_name FROM information_schema.tables WHERE table_schema = :schema_name',
+            [':schema_name' => $schemaName],
+        );
+        $actualTables = [];
+        foreach ($actualRows as $row) {
+            $tableName = $row['table_name'] ?? null;
+            if (!is_string($tableName)) {
+                throw new MigrationException(
+                    'COLLATION_MIGRATION_SCOPE_INVALID',
+                    'Collation migration target inventory is malformed.',
+                );
+            }
+            $actualTables[] = $tableName;
+        }
+
+        $expectedTables = $conversionTables;
+        sort($expectedTables, SORT_STRING);
+        sort($actualTables, SORT_STRING);
+        if ($actualTables !== $expectedTables) {
+            throw new MigrationException(
+                'COLLATION_MIGRATION_SCOPE_INVALID',
+                'Collation migration requires the exact approved table inventory.',
+            );
+        }
+
+        foreach ($conversionTables as $tableName) {
+            if ($tableName === 'schema_migrations') {
+                continue;
+            }
+            $rows = $this->connection->fetchAllPrepared(
+                sprintf(
+                    'SELECT 1 AS row_exists FROM `%s`.`%s` LIMIT 1',
+                    $schemaName,
+                    $tableName,
+                ),
+            );
+            if ($rows !== []) {
+                throw new MigrationException(
+                    'COLLATION_TARGET_NOT_EMPTY',
+                    'Collation migration requires all application tables to be empty.',
+                );
+            }
+        }
+    }
+
+    private function assertApprovedCollationMigration(MigrationFile $migration): void
+    {
+        if (!hash_equals(self::COLLATION_MIGRATION_SHA256, $migration->checksum)) {
+            throw new MigrationException(
+                'COLLATION_MIGRATION_SCOPE_INVALID',
+                'Collation migration differs from the approved statement set.',
+            );
+        }
     }
 
     private function writeLedgerRow(

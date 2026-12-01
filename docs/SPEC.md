@@ -54,9 +54,9 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 
 #### Dilim 2: Yalnız yerel geliştirme veritabanı ve migration runner
 
-- Mevcut MySQL 8.4 yerel geliştirme ortamına bağlanan, PDO prepared statements kullanan PHP `Database` temeli.
+- MySQL 8.4+ yerel geliştirme ortamına bağlanan, PDO prepared statements kullanan PHP `Database` temeli.
 - Onaylanan hedef `shared_web_template_dev` adında yeni/boş ve yalnız yerel şemadır. Plan onayı gelmeden bağlantı/DDL çalıştırılmaz; hedef zaten varsa veya boşluğu doğrulanamıyorsa durulur.
-- Önce migration sırası, checksum ve güvenli hata akışı için DB bağlantısı gerektirmeyen testler; sonra yalnız yeni, bu proje için ayrılmış, yerel geliştirme şemasında migration `0001`–`0006` uygulama/doğrulaması.
+- Önce migration sırası, checksum ve güvenli hata akışı için DB bağlantısı gerektirmeyen testler; ardından yalnız onaylı yerel geliştirme şemasında migration `0001`–`0007` uygulama/doğrulaması. Sahip yerel çalıştırmaya izin verdi; migration hesabının yalnız hedef şemaya yetkili olması ve salt-okunur preflight'ın tamamen geçmesi zorunludur.
 - Uygulanmış migration checksum uyuşmazlığı, dosya sıra boşluğu, beklenmeyen ledger durumu veya yarım kalmış DDL saptanırsa otomatik devam/tekrar yerine açık hata ve operatör incelemesi.
 - Root yalnızca yerel şema/hesap hazırlığında gerekirse kullanılabilir; PHP uygulaması root kullanmaz. Migration ve runtime hesapları şema kapsamlı, ayrı ve en az yetkili olmalıdır.
 - Sırlar yalnız süreç ortamından veya gitignore kapsamındaki yerel yapılandırmadan sağlanır; komut satırı argümanlarına, loglara, kaynak koda veya release'e yazılmaz.
@@ -68,6 +68,13 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 - `core_seed.php` yalnız testlerle idempotency ve mevcut yönetici özelleştirmelerini koruduğu gösterildikten sonra yeni, onaylı yerel şemada çalıştırılır.
 - `demo_seed.php` varsayılan olarak çalıştırılmaz; temizleme/retention akışı ayrıca onaylanır.
 - Mevcut `0001`–`0006` migration dosyaları değiştirilmez. Skill sözleşmeleriyle mevcut tablo/alan farklılıkları, bağımlı CMS servisleri yazılmadan önce ayrı veri modeli kararıyla çözülür; gerekirse ileri yönlü yeni numaralı migration kullanılır.
+
+#### Onaylı MySQL collation dilimi
+
+- Kanonik collation `utf8mb4_0900_ai_ci` ve hedef gereksinimi MySQL 8.4+’tır; bu collation için MariaDB uyumluluğu ayrı bir karar olmadan onaylı değildir.
+- Migration `0001`–`0006` byte-for-byte immutable kalır. Yeni `0007`, yalnız sabit yerel `shared_web_template_dev` şemasının varsayılanını değiştirir ve bu altı migration'ın bildirdiği tam 34 tabloyu (ledger `schema_migrations` dahil) parent-first dönüştürür.
+- Dönüşüm boyunca `FOREIGN_KEY_CHECKS` kapatılır ve başarılı dönüşüm sonunda tekrar açılır. DDL kısmi kalırsa manuel inceleme gerekir; migration tekrar çalıştırılmaz, şema drop edilmez ve otomatik rollback varsayılmaz.
+- Bu kod dilimi bir DB bağlantısı veya DDL çalıştırması gerçekleştirmedi. Yerel migration çalıştırma izni verilmiş olsa da migration hesabında hedef dışı grant bulunduğundan DDL şu anda engellidir. Kod doğrulaması unit test, PHP lint ve PHPStan ile yapılır.
 
 ### İlk dilim dışı
 
@@ -103,7 +110,7 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 
 ## 6. Profil ve değişmez kısıtlar
 
-- `shared-web`: PHP 8.5+, MySQL 8.4+ (veya hedef barındırıcının desteklediği MariaDB), semantik HTML, modern CSS ve native browser API'leri. PHP 8.6, resmi destek takviminde yayımlanmış ve yerel ortamda mevcut olsa da hedef shared host doğrulanana kadar kaynaklar PHP 8.5 tabanıyla uyumlu kalır.
+- `shared-web`: PHP 8.5+, MySQL 8.4+ (`utf8mb4_0900_ai_ci` için); bu collation ile MariaDB uyumluluğu ayrı karara kadar onaylı değildir. Semantik HTML, modern CSS ve native browser API'leri. PHP 8.6, resmi destek takviminde yayımlanmış ve yerel ortamda mevcut olsa da hedef shared host doğrulanana kadar kaynaklar PHP 8.5 tabanıyla uyumlu kalır.
 - Kaynak yerleşimi: `public/` web kökü; `private/` doğrudan web erişimi dışında.
 - API sözleşmesi: `{ ok, data, meta, error }`; dış tüketiciye açık API yolu sürümlüdür.
 - Harici runtime/framework bağımlılığı ve proje Node bağımlılığı eklenmez. Esbuild yalnızca kabul edilmiş build kurallarına göre proje dışı bağımsız binary olabilir.
@@ -114,7 +121,7 @@ Bu dilimin teknik tasarımı ürün sahibi tarafından onaylandı; uygulama ve d
 
 1. Ürün sahibi genel CMS hedefini, HTTP çekirdeği tasarımını ve yerel DB diliminin kapsam/sınırlarını onayladı.
 2. HTTP dilimi bağımsız uygulanıp test edilir.
-3. DB dilimi için Database Administrator incelemesi ve staged tasarım onayı alındı. Veritabanına bağlantı veya DDL, ayrıca onaylanacak uygulama planından önce yapılmaz.
+3. DB dilimi için Database Administrator incelemesi ve staged tasarım onayı alındı; sahibi yerel migration çalıştırmasına koşullu izin verdi. Bağlantı/DDL öncesinde loopback hedef, MySQL 8.4+, boş şema, canonical collation ve yalnız hedef şemaya yetkili non-root hesap doğrulanmalıdır.
 4. Her dilim lint, PHPStan, hedefli test ve uygun kalite/güvenlik incelemesinden geçer.
 5. Release kanıtı ve branch/commit kapsamı netleşince yalnız yerel commit oluşturulur. Push, deploy ve uzak migration bu şartname kapsamında yetkilendirilmemiştir.
 

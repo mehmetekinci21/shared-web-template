@@ -11,6 +11,7 @@ use App\Core\DatabaseConfiguration;
 use App\Database\MigrationConnection;
 use App\Database\MigrationException;
 use App\Database\MigrationRunner;
+use App\Database\PdoMigrationConnection;
 
 require_once dirname(__DIR__, 2) . '/private/src/Core/Request.php';
 require_once dirname(__DIR__, 2) . '/private/src/Core/Response.php';
@@ -176,10 +177,77 @@ $tests[] = ['Database configuration validation and connection modes', static fun
         'DB_USER' => 'migration_user',
         'DB_PASS' => '',
         'DB_CHARSET' => 'utf8mb4',
-        'DB_COLLATION' => 'utf8mb4_unicode_ci',
+        'DB_COLLATION' => DatabaseConfiguration::REQUIRED_COLLATION,
     ];
     $configuration = Database::configurationFromEnvironment($environment);
     same('shared_web_template_dev', $configuration->name, 'Database name must use DB_NAME.');
+    same(
+        'utf8mb4_0900_ai_ci',
+        $configuration->collation,
+        'Database configuration must require the canonical MySQL 8.4 collation.',
+    );
+    Database::assertSupportedMySqlVersion('8.4.13');
+    Database::assertSupportedMySqlVersion('9.0.0');
+    foreach (['8.3.8', '10.11.6-MariaDB', 'unknown'] as $unsupportedVersion) {
+        $rejected = false;
+        try {
+            Database::assertSupportedMySqlVersion($unsupportedVersion);
+        } catch (RuntimeException) {
+            $rejected = true;
+        }
+        check($rejected, 'Migration preflight must reject unsupported database versions.');
+    }
+
+    $validMigrationGrants = [
+        'GRANT USAGE ON *.* TO `migration_user`@`localhost`',
+        'GRANT ALTER, CREATE, INSERT, REFERENCES, SELECT ON `shared_web_template_dev`.* TO `migration_user`@`localhost`',
+    ];
+    Database::assertMigrationGrantScope($validMigrationGrants);
+    foreach (
+        [
+            [
+                'GRANT USAGE ON *.* TO `migration_user`@`localhost`',
+                'GRANT ALTER, CREATE, INSERT, REFERENCES, SELECT ON *.* TO `migration_user`@`localhost`',
+            ],
+            [
+                'GRANT USAGE ON *.* TO `migration_user`@`localhost`',
+                'GRANT ALTER, CREATE, INSERT, REFERENCES, SELECT ON `other_schema`.* TO `migration_user`@`localhost`',
+            ],
+            [
+                'GRANT USAGE ON *.* TO `migration_user`@`localhost`',
+                'GRANT ALTER, CREATE, DROP, INSERT, REFERENCES, SELECT ON `shared_web_template_dev`.* TO `migration_user`@`localhost`',
+            ],
+            [
+                'GRANT USAGE ON *.* TO `migration_user`@`localhost`',
+                'GRANT CREATE, INSERT, REFERENCES, SELECT ON `shared_web_template_dev`.* TO `migration_user`@`localhost`',
+            ],
+            [
+                'GRANT USAGE ON *.* TO `migration_user`@`localhost`',
+                'GRANT ALTER, CREATE, INSERT, REFERENCES, SELECT ON `shared_web_template_dev`.* TO `migration_user`@`localhost` WITH GRANT OPTION',
+            ],
+            [
+                'GRANT USAGE ON *.* TO `migration_user`@`localhost`',
+                'GRANT `migration_role`@`localhost` TO `migration_user`@`localhost`',
+                'GRANT ALTER, CREATE, INSERT, REFERENCES, SELECT ON `shared_web_template_dev`.* TO `migration_user`@`localhost`',
+            ],
+        ] as $invalidGrantSet
+    ) {
+        $rejected = false;
+        try {
+            Database::assertMigrationGrantScope($invalidGrantSet);
+        } catch (RuntimeException) {
+            $rejected = true;
+        }
+        check($rejected, 'Migration preflight must reject global, extra, missing, or role privileges.');
+    }
+
+    $ledgerSql = (new ReflectionClass(PdoMigrationConnection::class))
+        ->getReflectionConstant('CREATE_LEDGER_SQL')
+        ->getValue();
+    check(
+        str_contains($ledgerSql, 'COLLATE=utf8mb4_0900_ai_ci'),
+        'A fresh migration ledger must use the canonical collation.',
+    );
     same(
         false,
         Database::connectionOptions(false)[\Pdo\Mysql::ATTR_MULTI_STATEMENTS],
@@ -200,6 +268,7 @@ $tests[] = ['Database configuration validation and connection modes', static fun
             array_replace($environment, ['DB_NAME' => 'other-schema']),
             array_replace($environment, ['DB_USER' => 'root']),
             array_replace($environment, ['DB_CHARSET' => 'utf8; DROP TABLE users']),
+            array_replace($environment, ['DB_COLLATION' => 'utf8mb4_unicode_ci']),
         ] as $invalidEnvironment
     ) {
         $rejected = false;
@@ -215,11 +284,30 @@ $tests[] = ['Database configuration validation and connection modes', static fun
         check($rejected, 'Invalid database configuration must fail explicitly.');
     }
 
-    $local = new DatabaseConfiguration('localhost', 3306, 'shared_web_template_dev', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci');
+    $local = new DatabaseConfiguration(
+        'localhost',
+        3306,
+        'shared_web_template_dev',
+        'user',
+        '',
+        'utf8mb4',
+        DatabaseConfiguration::REQUIRED_COLLATION,
+    );
     Database::assertApprovedMigrationTarget($local, 'local');
     foreach (
         [
-            [new DatabaseConfiguration('db.example.invalid', 3306, 'shared_web_template_dev', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci'), 'local'],
+            [
+                new DatabaseConfiguration(
+                    'db.example.invalid',
+                    3306,
+                    'shared_web_template_dev',
+                    'user',
+                    '',
+                    'utf8mb4',
+                    DatabaseConfiguration::REQUIRED_COLLATION,
+                ),
+                'local',
+            ],
             [$local, 'production'],
         ] as [$target, $environmentName]
     ) {
@@ -236,9 +324,31 @@ $tests[] = ['Database configuration validation and connection modes', static fun
 
     foreach (
         [
-            [new DatabaseConfiguration('db.example.invalid', 3306, 'shared_web_template_dev', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci'), 'local'],
+            [
+                new DatabaseConfiguration(
+                    'db.example.invalid',
+                    3306,
+                    'shared_web_template_dev',
+                    'user',
+                    '',
+                    'utf8mb4',
+                    DatabaseConfiguration::REQUIRED_COLLATION,
+                ),
+                'local',
+            ],
             [$local, 'production'],
-            [new DatabaseConfiguration('127.0.0.1', 3306, 'other_schema', 'user', '', 'utf8mb4', 'utf8mb4_unicode_ci'), 'local'],
+            [
+                new DatabaseConfiguration(
+                    '127.0.0.1',
+                    3306,
+                    'other_schema',
+                    'user',
+                    '',
+                    'utf8mb4',
+                    DatabaseConfiguration::REQUIRED_COLLATION,
+                ),
+                'local',
+            ],
         ] as [$target, $environmentName]
     ) {
         try {
@@ -304,9 +414,10 @@ $tests[] = ['Migration inventory ordering, checksums, gaps, duplicates and safe 
                 '0004_create_media_locations_pages_and_blocks.sql',
                 '0005_create_posts_events_cards_and_forms.sql',
                 '0006_create_revisions_audit_logs_and_redirects.sql',
+                '0007_convert_collation_to_utf8mb4_0900_ai_ci.sql',
             ],
             array_map(static fn ($migration): string => $migration->key, $existingMigrations),
-            'All six immutable repository migrations must be discoverable in order.',
+            'The six immutable migrations and forward 0007 must be discoverable contiguously.',
         );
         foreach ($existingMigrations as $migration) {
             same(
@@ -365,6 +476,161 @@ $tests[] = ['Migration inventory ordering, checksums, gaps, duplicates and safe 
             unlink($entry->getPathname());
         }
         rmdir($directory);
+    }
+}];
+$tests[] = ['Migration 0007 covers exactly 34 source tables in parent-first order', static function (): void {
+    $projectRoot = dirname(__DIR__, 2);
+    $migrationDirectory = $projectRoot . '/database/migrations';
+    $expectedSourceTables = [
+        'schema_migrations',
+        'languages',
+        'translation_entries',
+        'roles',
+        'permissions',
+        'role_permissions',
+        'users',
+        'user_roles',
+        'user_sessions',
+        'site_settings',
+        'menus',
+        'menu_items',
+        'menu_item_translations',
+        'legal_documents',
+        'legal_document_translations',
+        'user_consents',
+        'media_assets',
+        'locations',
+        'location_translations',
+        'pages',
+        'page_translations',
+        'page_blocks',
+        'page_block_translations',
+        'posts',
+        'post_translations',
+        'events',
+        'event_translations',
+        'cards',
+        'card_translations',
+        'form_definitions',
+        'form_submissions',
+        'record_revisions',
+        'audit_logs',
+        'url_redirects',
+    ];
+    $expectedConversionOrder = [
+        'schema_migrations',
+        'languages',
+        'roles',
+        'permissions',
+        'menus',
+        'legal_documents',
+        'locations',
+        'form_definitions',
+        'url_redirects',
+        'translation_entries',
+        'role_permissions',
+        'users',
+        'site_settings',
+        'user_sessions',
+        'user_roles',
+        'media_assets',
+        'menu_items',
+        'legal_document_translations',
+        'menu_item_translations',
+        'user_consents',
+        'location_translations',
+        'pages',
+        'page_translations',
+        'page_blocks',
+        'page_block_translations',
+        'posts',
+        'post_translations',
+        'events',
+        'event_translations',
+        'cards',
+        'card_translations',
+        'form_submissions',
+        'record_revisions',
+        'audit_logs',
+    ];
+
+    same(34, count($expectedSourceTables), 'The approved source schema inventory must contain 34 tables.');
+    $sourceTables = [];
+    $foreignKeys = [];
+    foreach (range(1, 6) as $sequence) {
+        $matches = glob(sprintf('%s/%04d_*.sql', $migrationDirectory, $sequence));
+        check(is_array($matches) && count($matches) === 1, 'Each immutable migration must exist exactly once.');
+        $contents = file_get_contents($matches[0]);
+        check(is_string($contents), 'Immutable migration source must be readable.');
+        preg_match_all(
+            '/CREATE TABLE IF NOT EXISTS `([^`]+)`/i',
+            $contents,
+            $createMatches,
+            PREG_OFFSET_CAPTURE,
+        );
+        foreach ($createMatches[0] as $index => $createMatch) {
+            $tableName = $createMatches[1][$index][0];
+            $start = $createMatch[1];
+            $nextStart = $createMatches[0][$index + 1][1] ?? strlen($contents);
+            $tableDefinition = substr($contents, $start, $nextStart - $start);
+            preg_match_all('/REFERENCES `([^`]+)`/i', $tableDefinition, $referenceMatches);
+            foreach ($referenceMatches[1] as $referencedTable) {
+                $foreignKeys[] = [$tableName, $referencedTable];
+            }
+            $sourceTables[] = $tableName;
+        }
+    }
+
+    same($expectedSourceTables, $sourceTables, 'The six immutable migrations must declare the exact approved 34-table inventory.');
+
+    $conversionFile = $migrationDirectory . '/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql';
+    $conversionSql = file_get_contents($conversionFile);
+    check(is_string($conversionSql), 'Migration 0007 must be readable.');
+    check(
+        str_contains($conversionSql, 'ALTER DATABASE `shared_web_template_dev`'),
+        'Migration 0007 must target only the fixed approved local schema.',
+    );
+    $statementsSql = preg_replace('/--[^\r\n]*/', '', $conversionSql);
+    check(is_string($statementsSql), 'Migration 0007 statements must be readable.');
+    $statements = array_values(array_filter(array_map('trim', explode(';', $statementsSql))));
+    same(37, count($statements), 'Migration 0007 must contain only the schema change, FK guards, and 34 table conversions.');
+    same(
+        'ALTER DATABASE `shared_web_template_dev` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci',
+        preg_replace('/\s+/', ' ', $statements[0]),
+        'Migration 0007 must set the approved schema default and collation.',
+    );
+    check(
+        str_contains($conversionSql, 'SET FOREIGN_KEY_CHECKS = 0;')
+        && str_contains($conversionSql, 'SET FOREIGN_KEY_CHECKS = 1;'),
+        'Migration 0007 must disable and re-enable foreign-key checks.',
+    );
+    same('SET FOREIGN_KEY_CHECKS = 0', $statements[1], 'Migration 0007 must disable FK checks before conversions.');
+    same('SET FOREIGN_KEY_CHECKS = 1', $statements[36], 'Migration 0007 must re-enable FK checks after conversions.');
+    preg_match_all(
+        '/ALTER TABLE `shared_web_template_dev`\.`([^`]+)` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;/i',
+        $conversionSql,
+        $conversionMatches,
+    );
+    same(34, count($conversionMatches[1]), 'Migration 0007 must convert exactly 34 tables.');
+    same(
+        $expectedSourceTables,
+        array_values(array_intersect($expectedSourceTables, $conversionMatches[1])),
+        'Migration 0007 must cover the exact source table inventory with no omissions.',
+    );
+    same(
+        $expectedConversionOrder,
+        $conversionMatches[1],
+        'Migration 0007 must use the approved parent-first conversion order.',
+    );
+
+    $conversionIndexes = array_flip($conversionMatches[1]);
+    foreach ($foreignKeys as [$childTable, $parentTable]) {
+        if ($childTable !== $parentTable) {
+            check(
+                $conversionIndexes[$parentTable] < $conversionIndexes[$childTable],
+                'Foreign-key parents must be converted before their dependent tables.',
+            );
+        }
     }
 }];
 $tests[] = ['Migration runner lock lifecycle, ledger checks and partial DDL failure', static function (): void {
@@ -522,6 +788,108 @@ $tests[] = ['Migration runner lock lifecycle, ledger checks and partial DDL fail
             'A migration must not report success when its ledger write is unconfirmed.',
         );
         same(1, $ledgerWriteFailure->releaseCount, 'Ledger write failures must still release the acquired lock.');
+
+        $projectRoot = dirname(__DIR__, 2);
+        $actualMigrationDirectory = $projectRoot . '/database/migrations';
+        $conversionSql = file_get_contents(
+            $actualMigrationDirectory . '/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql',
+        );
+        check(is_string($conversionSql), 'The approved collation migration must be readable for guard tests.');
+        preg_match_all(
+            '/^ALTER TABLE `shared_web_template_dev`\.`([A-Za-z0-9_]+)` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;$/m',
+            $conversionSql,
+            $conversionMatches,
+        );
+        $collationTables = [];
+        foreach ($conversionMatches[1] ?? [] as $tableName) {
+            check(is_string($tableName), 'The collation migration table names must be valid strings.');
+            $collationTables[] = $tableName;
+        }
+        $collationTableRows = array_map(
+            static fn (string $tableName): array => ['table_name' => $tableName],
+            $collationTables,
+        );
+
+        $emptyCollationTarget = new FakeMigrationConnection([], true);
+        $emptyCollationTarget->tableRows = [];
+        $emptyCollationTarget->collationTableRows = $collationTableRows;
+        $collationResult = (new MigrationRunner($emptyCollationTarget, $actualMigrationDirectory))->run();
+        same(7, count($collationResult->applied), 'The fixed-scope empty target may apply all seven migrations.');
+        same(7, count($emptyCollationTarget->migrationSql), 'All seven approved migrations must run once.');
+
+        $populatedCollationTarget = new FakeMigrationConnection([], true);
+        $populatedCollationTarget->tableRows = [];
+        $populatedCollationTarget->collationTableRows = $collationTableRows;
+        $populatedCollationTarget->populatedTables = ['users'];
+        expectMigrationReason(
+            'COLLATION_TARGET_NOT_EMPTY',
+            static fn (): mixed => (new MigrationRunner($populatedCollationTarget, $actualMigrationDirectory))->run(),
+            'Migration 0007 must stop before DDL if any application table contains rows.',
+        );
+        same(6, count($populatedCollationTarget->migrationSql), 'An occupied target must stop before migration 0007.');
+        same(6, count($populatedCollationTarget->ledgerWrites), 'The empty-target guard must not mark 0007 failed.');
+
+        $unexpectedTableTarget = new FakeMigrationConnection([], true);
+        $unexpectedTableTarget->tableRows = [];
+        $unexpectedTableTarget->collationTableRows = [...$collationTableRows, ['table_name' => 'unrelated_table']];
+        expectMigrationReason(
+            'COLLATION_MIGRATION_SCOPE_INVALID',
+            static fn (): mixed => (new MigrationRunner($unexpectedTableTarget, $actualMigrationDirectory))->run(),
+            'Migration 0007 must reject an unexpected table before DDL.',
+        );
+        same(6, count($unexpectedTableTarget->migrationSql), 'An unexpected table must stop before migration 0007.');
+
+        $tamperedDirectory = sys_get_temp_dir() . '/migration-integrity-' . bin2hex(random_bytes(6));
+        if (!mkdir($tamperedDirectory, 0700)) {
+            throw new RuntimeException('Unable to create a temporary migration integrity directory.');
+        }
+        try {
+            foreach (range(1, 6) as $sequence) {
+                $sourceFiles = glob(sprintf('%s/%04d_*.sql', $actualMigrationDirectory, $sequence));
+                check(is_array($sourceFiles) && count($sourceFiles) === 1, 'Immutable source migrations must be present.');
+                check(
+                    copy($sourceFiles[0], $tamperedDirectory . '/' . basename($sourceFiles[0])),
+                    'Immutable source migrations must be copied into the integrity fixture.',
+                );
+            }
+            $tamperedSql = $conversionSql . "\nSELECT 1;\n";
+            check(
+                file_put_contents(
+                    $tamperedDirectory . '/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql',
+                    $tamperedSql,
+                ) !== false,
+                'The tampered migration fixture must be written.',
+            );
+            $tamperedMigration = new FakeMigrationConnection([], true);
+            $tamperedMigration->tableRows = [];
+            expectMigrationReason(
+                'COLLATION_MIGRATION_SCOPE_INVALID',
+                static fn (): mixed => (new MigrationRunner($tamperedMigration, $tamperedDirectory))->run(),
+                'Migration 0007 must reject any changed statement set before execution.',
+            );
+            same(6, count($tamperedMigration->migrationSql), 'A changed migration 0007 must not execute.');
+
+            check(
+                rename(
+                    $tamperedDirectory . '/0007_convert_collation_to_utf8mb4_0900_ai_ci.sql',
+                    $tamperedDirectory . '/0007_renamed.sql',
+                ),
+                'The migration integrity fixture must be renamed.',
+            );
+            $renamedMigration = new FakeMigrationConnection([], true);
+            $renamedMigration->tableRows = [];
+            expectMigrationReason(
+                'COLLATION_MIGRATION_SCOPE_INVALID',
+                static fn (): mixed => (new MigrationRunner($renamedMigration, $tamperedDirectory))->run(),
+                'Migration 0007 must not bypass its guard through a filename change.',
+            );
+            same(6, count($renamedMigration->migrationSql), 'A renamed migration 0007 must not execute.');
+        } finally {
+            foreach (new FilesystemIterator($tamperedDirectory, FilesystemIterator::SKIP_DOTS) as $entry) {
+                unlink($entry->getPathname());
+            }
+            rmdir($tamperedDirectory);
+        }
     } finally {
         foreach (new FilesystemIterator($directory, FilesystemIterator::SKIP_DOTS) as $entry) {
             unlink($entry->getPathname());
@@ -571,6 +939,12 @@ final class FakeMigrationConnection implements MigrationConnection
     /** @var list<array<string, mixed>> */
     public array $tableRows = [['table_name' => 'schema_migrations']];
 
+    /** @var list<array<string, mixed>> */
+    public array $collationTableRows = [];
+
+    /** @var list<string> */
+    public array $populatedTables = [];
+
     /** @var list<array<string, int|string|null>> */
     public array $ledgerWrites = [];
 
@@ -591,6 +965,8 @@ final class FakeMigrationConnection implements MigrationConnection
     public bool $ledgerWriteSucceeds = true;
 
     private int $migrationCalls = 0;
+
+    private int $tableInventoryReadCount = 0;
 
     /**
      * @param list<array<string, mixed>> $ledgerRows
@@ -617,7 +993,20 @@ final class FakeMigrationConnection implements MigrationConnection
             return [['lock_released' => $this->releaseSucceeds ? 1 : 0]];
         }
         if (str_contains($sql, 'information_schema.tables')) {
-            return $this->tableRows;
+            $this->tableInventoryReadCount++;
+
+            return $this->tableInventoryReadCount === 1 ? $this->tableRows : $this->collationTableRows;
+        }
+        if (
+            preg_match(
+                '/\ASELECT 1 AS row_exists FROM `shared_web_template_dev`\.`([A-Za-z0-9_]+)` LIMIT 1\z/',
+                $sql,
+                $matches,
+            ) === 1
+        ) {
+            return in_array($matches[1], $this->populatedTables, true)
+                ? [['row_exists' => 1]]
+                : [];
         }
         if (str_contains($sql, 'FROM schema_migrations')) {
             return $this->ledgerRows;

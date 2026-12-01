@@ -64,9 +64,9 @@ Instead of building a monolithic, unmaintainable dump in a single pass, assemble
 
 ### Stage 2 — Database Schema, Migrations, Seeds, i18n, RBAC & KVKK
 
-* Apply ordered SQL migrations (`0001`..`0006`) tracked in `schema_migrations` with `GET_LOCK` and SHA-256 checksum checks.
+* Apply only migrations approved for the exact target, tracked in `schema_migrations` with `GET_LOCK` and SHA-256 checksum checks. Keep `0001`..`0006` immutable; `0007` is a fixed-local-schema conversion for `shared_web_template_dev`, not a derived-project bootstrap migration.
 
-* Run idempotent `core` seed (`TR`, `EN`, `KU` dialects `kmr`, `zza`, `ckb` + manageable languages `de`, `fr`, `ru`, `es`, `ar`, roles/permissions, default settings, menus, legal placeholders, initial admin), keeping `demo` seed (`is_demo = 1`) optional and removable.
+* Treat core seed contents and non-destructive idempotency as requirements, not verified behavior. Do not run `core_seed.php` until focused tests prove idempotency and preservation of administrator customizations and execution is separately approved. Do not run `demo_seed.php` by default.
 
 * Configure RBAC enforcement, password change security, KVKK/legal versioning, consent tracking, and `audit_logs`.
 
@@ -88,7 +88,7 @@ Instead of building a monolithic, unmaintainable dump in a single pass, assemble
 
 ### Stage 6 — Shared Hosting Deployment, Cron, Cache & Risky Operations
 
-* Execute pre-deploy backup, web-root isolation, migrations + core seed, asset/manifest/SW cache version bumps, post-deploy health checks, `flock`-guarded batched `cron/run.php`, and `risky-data-guard` enforcement on all high-risk/irreversible or sensitive operations.
+* Execute pre-deploy backup, web-root isolation, target-approved migrations, seed only after its test and approval gates, asset/manifest/SW cache version bumps, post-deploy health checks, `flock`-guarded batched `cron/run.php`, and `risky-data-guard` enforcement on all high-risk/irreversible or sensitive operations.
 
 ## 4. Starting a New Project from the Master Template
 
@@ -98,7 +98,7 @@ When starting a new client or internal web/CMS/PWA project from the master repos
 
 2. **Configure Environment Safely:** Copy `.env.example` to `.env` (gitignored) with project-specific database credentials, base URL, language defaults, and bootstrap admin settings; never commit `.env` to GitHub.
 
-3. **Run Migrations & Core Seed:** Execute `0001`..`0006` migrations and `core` seed; optionally load `demo` seed during early UI/layout review and purge `is_demo = 1` records before production launch.
+3. **Run Target-Approved Migrations:** Execute only migrations reviewed for the exact schema and environment. Migration `0007` is fixed to local `shared_web_template_dev`; do not run it against a derived project's schema. Do not run `core_seed.php` until focused tests prove idempotency and administrator customization preservation and execution is separately approved. `demo_seed.php` is not run by default.
 
 4. **Customize Tokens, Menus, Forms & Legal Copy:** Adjust CSS design tokens (`--*`), activate needed secondary languages (`de`, `fr`, `ru`, `es`, `ar`, etc.), configure `cms_sidecar`/`navbar`/`footer`/`contact_bar` menus and dynamic forms, and replace placeholder KVKK/legal drafts (`is_placeholder = 1`) with verified institutional texts.
 
@@ -118,14 +118,14 @@ When starting a new client or internal web/CMS/PWA project from the master repos
 | ----- | ----- | ----- |
 | Standard Repo Layout | Directory Blueprint | Separates agent guidance, `docs/`, `skills/`, `database/`, browser-accessible `public/`, private `private/`, scripts, tests and generated release output |
 | 6-Stage Delivery Sequence | Execution Roadmap | Moves from core PWA/WebView and DB/i18n/RBAC through CMS grid/media, media/TTS/map/forms, UI catalog, and hosting/risky ops |
-| New Project Bootstrap Steps | Onboarding Standard | Safe `.env` setup, ordered migrations, idempotent `core` seed, optional `demo` seed cleanup, KVKK/menu/form customization |
+| New Project Bootstrap Steps | Onboarding Standard | Safe `.env` setup, target-specific migrations, core seed only after tests/approval, no default demo seed, KVKK/menu/form customization |
 | Backporting & Repo Hygiene | Maintenance Standard | Keeps public GitHub repos free of secrets/PII while feeding reusable improvements back into the master template |
 
 ## 7. Edge Cases & Verification Checklist
 
 * **Secret / `.env` Leak Check:** Before pushing or publishing to GitHub, verify `.gitignore` excludes `.env`, local storage/logs/uploads, and temporary artifacts, and scan staged files for secrets or personal data.
 
-* **Clean Bootstrap on Fresh MySQL 8.4 DB:** Run migrations `0001`..`0006` and `core_seed.php` against a fresh empty database, then re-run `core_seed.php` to verify idempotency and zero duplicate records.
+* **Clean Bootstrap on Fresh MySQL 8.4+ DB:** Run only target-approved migrations against a verified empty database. Treat core seeding as blocked until focused idempotency and customization-preservation tests pass and execution is approved; do not use repeated seed execution as a substitute for those tests.
 
 * **Cross-Skill Contract Alignment:** Cross-check table names, role hierarchy levels, API envelope keys, and component tag/event names across all 8 skill files so derived projects have zero naming drift.
 

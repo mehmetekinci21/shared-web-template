@@ -9,7 +9,8 @@
 - Use PDO prepared statements. Never concatenate untrusted SQL values.
 - Keep `public/` browser-accessible and `private/` outside direct web access.
 - Use only native browser APIs and the project-wide esbuild binary. Do not add frameworks or project Node dependencies.
-- Migrations are immutable, ordered, and checksum tracked. Seed core data idempotently.
+- Migrations are immutable, ordered, and checksum tracked. Migration `0007` targets only the fixed local schema `shared_web_template_dev`; do not apply it to a derived project's schema.
+- Core seed data must be idempotent and preserve administrator customizations. Do not execute `core_seed.php` until focused tests prove both properties and execution is separately approved; do not run `demo_seed.php` by default.
 - Preserve TR, EN, KU-KMR, KU-ZZA, KU-CKB and LTR/RTL behavior.
 - Keep API responses in the `{ ok, data, meta, error }` contract.
 - Never commit `.env`, credentials, API keys, private uploads, logs, backups or real KVKK data.

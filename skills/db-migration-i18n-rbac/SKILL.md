@@ -2,11 +2,11 @@
 
 ## 1. Purpose and Architectural Scope
 
-This skill defines the backend data foundation, schema versioning, seeding rules, multilingual/dialect (`i18n`) architecture, page-block schema, role-based access control (`RBAC`), KVKK/legal compliance, and server-side security rules for **PHP 8.5 + MySQL 8.4** applications deployed on **shared hosting** environments.
+This skill defines the backend data foundation, schema versioning, seeding rules, multilingual/dialect (`i18n`) architecture, page-block schema, role-based access control (`RBAC`), KVKK/legal compliance, and server-side security rules for **PHP 8.5 + MySQL 8.4+** applications deployed on **shared hosting** environments.
 
 ### Non-Negotiable Constraints
 
-* **PHP 8.5 & MySQL 8.4 Standard:** Use `InnoDB`, `utf8mb4` character set, and `utf8mb4_unicode_ci` collation across all tables, prepared statements (`PDO`) for all queries, and explicit foreign keys and composite indexes.
+* **PHP 8.5 & MySQL 8.4+ Standard:** Use `InnoDB`, `utf8mb4` character set, and `utf8mb4_0900_ai_ci` collation across all tables, prepared statements (`PDO`) for all queries, and explicit foreign keys and composite indexes. This selected collation requires MySQL 8.4+; MariaDB compatibility is not approved without a separate decision.
 * **Shared Hosting Compatibility:** Migrations, seeds, and security guards must work both via CLI scripts and via authenticated, lock-protected administrative endpoints without requiring root privileges, persistent daemons, or external message brokers.
 * **Soft-Delete by Default:** Standard deletion marks records as inactive (`is_active = 0`, `status = 'archived'` / `deleted_at = NOW()`). Permanent deletion (`hard delete`) is strictly separated, restricted to high-privilege roles, and audited.
 * **Public Repository Safety:** Never commit credentials, `.env` values, API secrets, or real personal/KVKK user data to the repository.
@@ -24,7 +24,16 @@ This skill defines the backend data foundation, schema versioning, seeding rules
   * `0004_create_media_locations_pages_and_blocks.sql`
   * `0005_create_posts_events_cards_and_forms.sql`
   * `0006_create_revisions_audit_logs_and_redirects.sql`
+  * `0007_convert_collation_to_utf8mb4_0900_ai_ci.sql`
 * Never edit an already-applied migration file in production; always create a new numbered migration file for subsequent schema changes.
+
+### Approved Collation Conversion (`0007`)
+
+* Keep migrations `0001`–`0006` byte-for-byte immutable. Migration `0007` is a forward-only conversion for the fixed, approved local schema `shared_web_template_dev`; it changes that schema default and converts all 34 tables declared by `0001`–`0006`, including `schema_migrations`.
+* The table inventory is: `schema_migrations`, `languages`, `translation_entries`; `roles`, `permissions`, `role_permissions`, `users`, `user_roles`, `user_sessions`; `site_settings`, `menus`, `menu_items`, `menu_item_translations`, `legal_documents`, `legal_document_translations`, `user_consents`; `media_assets`, `locations`, `location_translations`, `pages`, `page_translations`, `page_blocks`, `page_block_translations`; `posts`, `post_translations`, `events`, `event_translations`, `cards`, `card_translations`, `form_definitions`, `form_submissions`; `record_revisions`, `audit_logs`, `url_redirects`.
+* Before conversion, require the migration connection's MySQL 8.4+ version and exact target-schema grants; immediately before `0007`, verify its approved fingerprint, the exact table inventory, and that every application table is empty (the migration ledger may contain the `0001`–`0006` records). Quiesce non-runner writers for the full check-and-convert window because `GET_LOCK` only serializes migration runners.
+* Disable `FOREIGN_KEY_CHECKS` for conversion, convert parent tables before dependents, and re-enable checks at the end. MySQL DDL may partially apply: on any failure, stop for manual inspection. Do not retry, drop the schema, or claim rollback.
+* The selected collation is supported here only on MySQL 8.4+. MariaDB compatibility is not approved unless a separate decision explicitly approves and specifies it.
 
 ### `schema_migrations` Table Contract
 
@@ -47,19 +56,21 @@ This skill defines the backend data foundation, schema versioning, seeding rules
 3. **DDL Implicit Commit Awareness:** Because MySQL DDL statements (`CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`) trigger implicit commits, keep each migration file focused on a cohesive module and log exact failure points without marking failed runs as `applied`.
 4. **Schema Drift Guard:** If the database schema lags behind the required application version, block broken queries and return a clean maintenance/upgrade-required response instead of leaking raw SQL errors.
 5. **Bootstrap Sequence (First Install):**
-   1. Verify PHP 8.5, MySQL 8.4, writable `storage/` & `cache/`, and web-root isolation of sensitive folders.
+   1. Verify PHP 8.5, MySQL 8.4+, writable `storage/` & `cache/`, and web-root isolation of sensitive folders.
    2. Connect with `utf8mb4` and acquire `app_migration_lock`.
    3. Ensure `schema_migrations` exists.
    4. Apply pending `0001`..`000N` migrations in numeric order.
-   5. Run `core` seeder idempotently.
-   6. Optionally run `demo` seeder only when explicitly requested (`include_demo = true`).
+   5. Do not run `core` seeder until focused tests prove idempotency and preservation of administrator customizations, and execution is separately approved.
+   6. Do not run `demo` seeder by default; require explicit approval for a disposable QA target.
    7. Verify no weak/default credentials remain unflagged and initialize asset/cache version keys.
 
 ---
 
-## 3. Idempotent Seed Rules (`core` vs. `demo`)
+## 3. Seed Requirements and Execution Gate (`core` vs. `demo`)
 
-### Core Seed (`core_seed.php`) — Mandatory & Repeatable
+The rules below define the required future behavior; they do not assert that the current seed implementation satisfies it. Decision 0002 and `docs/TASKS.md` defer execution until focused tests prove idempotency and preservation of administrator customizations.
+
+### Core Seed (`core_seed.php`) — Required Behavior; Execution Deferred
 
 * **Natural Keys & Non-Destructive Inserts:** Match records via `UNIQUE` natural keys (`code`, `permission_key`, `slug`, `setting_key`, `menu_key`, `doc_slug`) using `INSERT IGNORE` or existence checks.
 * **Preserve Admin Customizations:** Re-running `core` seed must never overwrite titles, menu orders, active/inactive toggles, site settings, legal copy, or user passwords edited in the CMS.
@@ -71,7 +82,7 @@ This skill defines the backend data foundation, schema versioning, seeding rules
   5. **Legal & KVKK Skeletons:** Version `1` draft records (`is_placeholder = 1`) for `kvkk_notice`, `explicit_consent`, `cookie_policy`, `terms`, and `legal_impressum`.
   6. **Initial Admin Account:** Created only if no `system_admin`/`super_admin` exists or configured bootstrap email is absent, hashed with `password_hash(..., PASSWORD_ARGON2ID)` (or `PASSWORD_DEFAULT`) and flagged with `must_change_password = 1`.
 
-### Demo Seed (`demo_seed.php`) — Optional & Cleanable
+### Demo Seed (`demo_seed.php`) — Explicitly Approved QA Use Only
 
 * Populates sample pages, blocks, posts, events, cards, media, menus, and forms for UI/QA verification.
 * Tags all demo entries (`is_demo = 1`) so they can be purged cleanly before production launch.
@@ -130,8 +141,8 @@ This skill defines the backend data foundation, schema versioning, seeding rules
 
 | Module / Table Group | Type | Responsibilities |
 | :--- | :--- | :--- |
-| `schema_migrations` & `MigrationRunner` | DB + PHP 8.5 | Sequential `0001`–`0006` execution, `GET_LOCK` concurrency lock, SHA-256 checksum verification, CLI & web trigger |
-| `CoreSeeder` & `DemoSeeder` | PHP 8.5 | Idempotent bootstrap of languages/dialects, roles/permissions, settings, menus, legal templates, admin user, and optional demo records |
+| `schema_migrations` & `MigrationRunner` | DB + PHP 8.5 | Sequential `0001`–`0007` execution, `GET_LOCK` concurrency lock, SHA-256 checksum verification, CLI & web trigger |
+| `CoreSeeder` & `DemoSeeder` | PHP 8.5 | Required idempotent seed behavior is not yet verified; execution is deferred pending focused tests and approval. Demo records require an explicitly approved QA target. |
 | `languages` & `i18n_translations` | MySQL 8.4 | `TR`, `EN`, `KU` (`kmr`, `zza`, `ckb`) + dynamic languages (`DE`, `FR`, `RU`, `ES`, `AR`), `ltr`/`rtl`, cycle-safe fallback chain |
 | `roles`, `permissions`, `users`, `user_sessions` | MySQL + PHP | Hierarchical RBAC, session token hashes, login lockout, password change enforcement |
 | `pages`, `page_translations`, `page_blocks` | MySQL + PHP | Localized pages, SEO meta, ordered/scheduled/device-aware page blocks |
@@ -144,7 +155,7 @@ This skill defines the backend data foundation, schema versioning, seeding rules
 ## 8. Edge Cases & Verification Checklist
 
 * **Migration Tampering:** Modify a byte in an already-applied `000x_*.sql` file and verify the runner halts with `CHECKSUM_MISMATCH`.
-* **Idempotent Seeding:** Run `core_seed.php` multiple times after editing a menu label and disabling a language in CMS; verify zero duplicate rows and verify admin edits remain intact.
+* **Idempotent Seeding:** Add focused tests for duplicate prevention and administrator customization preservation. Do not execute the current `core_seed.php` until those tests pass and execution is approved.
 * **Fallback Cycle Protection:** Temporarily point two locales' `fallback_code` at each other and verify the resolver terminates cleanly using the visited-set guard.
 * **Privilege Boundary Test:** Attempt as `Admin` (level 60) to edit a `SuperAdmin` (level 80) or grant `system.maintenance`; verify server-side `403` rejection and `audit_logs` entry.
 * **Soft-Delete Isolation:** Soft-delete a page, post, or form and verify public endpoints exclude it immediately while privileged CMS views can still inspect or restore it.

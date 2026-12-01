@@ -216,7 +216,7 @@ DB_NAME=${PROJECT_SLUG//-/_}_db
 DB_USER=app_user
 DB_PASS=change_me_strong_password
 DB_CHARSET=utf8mb4
-DB_COLLATION=utf8mb4_unicode_ci
+DB_COLLATION=utf8mb4_0900_ai_ci
 "
 
   write_file "private/src/Core/BootstrapContext.php" $'<?php\n\ndeclare(strict_types=1);\n\nnamespace SharedWebTemplate\\Core;\n\nuse RuntimeException;\n\nfinal readonly class BootstrapContext\n{\n    /**\n     * @param non-empty-string $projectRoot\n     * @param non-empty-string $appEnv\n     * @param non-empty-string $defaultLocale\n     * @param list<non-empty-string> $supportedLocales\n     */\n    public function __construct(\n        public string $projectRoot,\n        public string $appEnv,\n        public string $defaultLocale,\n        public array $supportedLocales,\n        public bool $debug,\n    ) {\n        if ($this->supportedLocales === []) {\n            throw new RuntimeException(\'En az bir desteklenen dil tanimlanmalidir.\');\n        }\n    }\n}\n'

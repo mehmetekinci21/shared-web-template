@@ -10,6 +10,8 @@ use Throwable;
 
 final readonly class DatabaseConfiguration
 {
+    public const string REQUIRED_COLLATION = 'utf8mb4_0900_ai_ci';
+
     public function __construct(
         public string $host,
         public int $port,
@@ -30,7 +32,7 @@ final readonly class DatabaseConfiguration
             || str_contains($user, "\0")
             || str_contains($password, "\0")
             || $charset !== 'utf8mb4'
-            || preg_match('/\Autf8mb4_[A-Za-z0-9_]+\z/D', $collation) !== 1
+            || $collation !== self::REQUIRED_COLLATION
         ) {
             throw new RuntimeException('Database configuration is invalid.');
         }
@@ -99,7 +101,29 @@ final class Database
     {
         self::assertApprovedMigrationTarget($configuration, $applicationEnvironment);
 
-        return self::connect($configuration, true);
+        $connection = self::connect($configuration, true);
+        try {
+            $version = self::fetchSingleString($connection, 'SELECT VERSION()');
+            self::assertSupportedMySqlVersion($version);
+
+            $grantStatement = $connection->query('SHOW GRANTS FOR CURRENT_USER()');
+            if ($grantStatement === false) {
+                throw new RuntimeException('Migration database preflight failed.');
+            }
+            $grantRows = $grantStatement->fetchAll(PDO::FETCH_COLUMN);
+            $grants = [];
+            foreach ($grantRows as $grantRow) {
+                if (!is_string($grantRow)) {
+                    throw new RuntimeException('Migration database preflight failed.');
+                }
+                $grants[] = $grantRow;
+            }
+            self::assertMigrationGrantScope($grants);
+        } catch (Throwable) {
+            throw new RuntimeException('Migration database preflight failed.');
+        }
+
+        return $connection;
     }
 
     /**
@@ -131,6 +155,75 @@ final class Database
         }
     }
 
+    public static function assertSupportedMySqlVersion(string $version): void
+    {
+        if (
+            str_contains(strtolower($version), 'mariadb')
+            || preg_match('/\A([0-9]+)\.([0-9]+)\.[0-9]+/', $version, $matches) !== 1
+            || (int) $matches[1] < 8
+            || ((int) $matches[1] === 8 && (int) $matches[2] < 4)
+        ) {
+            throw new RuntimeException('Migrations require MySQL 8.4 or newer.');
+        }
+    }
+
+    /**
+     * @param list<string> $grants
+     */
+    public static function assertMigrationGrantScope(array $grants): void
+    {
+        $allowedPrivileges = ['ALTER', 'CREATE', 'INSERT', 'REFERENCES', 'SELECT'];
+        $grantedPrivileges = [];
+        $usageGrantFound = false;
+
+        foreach ($grants as $grant) {
+            $grant = trim($grant);
+            if (stripos($grant, 'WITH GRANT OPTION') !== false) {
+                throw new RuntimeException('Migration account privileges are invalid.');
+            }
+            if (preg_match('/\AGRANT\s+USAGE\s+ON\s+\*\.\*\s+TO\s+.+\z/iD', $grant) === 1) {
+                if ($usageGrantFound) {
+                    throw new RuntimeException('Migration account privileges are invalid.');
+                }
+                $usageGrantFound = true;
+                continue;
+            }
+
+            if (
+                preg_match(
+                    '/\AGRANT\s+([A-Z][A-Z ,]*)\s+ON\s+`shared_web_template_dev`\.\*\s+TO\s+.+\z/iD',
+                    $grant,
+                    $matches,
+                ) !== 1
+            ) {
+                throw new RuntimeException('Migration account privileges are invalid.');
+            }
+
+            $privileges = array_map('trim', explode(',', strtoupper($matches[1])));
+            if (in_array('', $privileges, true)) {
+                throw new RuntimeException('Migration account privileges are invalid.');
+            }
+            foreach ($privileges as $privilege) {
+                if (!in_array($privilege, $allowedPrivileges, true)) {
+                    throw new RuntimeException('Migration account privileges are invalid.');
+                }
+                $grantedPrivileges[$privilege] = true;
+            }
+        }
+
+        if (
+            !$usageGrantFound
+            || count($grantedPrivileges) !== count($allowedPrivileges)
+        ) {
+            throw new RuntimeException('Migration account privileges are invalid.');
+        }
+        foreach ($allowedPrivileges as $privilege) {
+            if (!isset($grantedPrivileges[$privilege])) {
+                throw new RuntimeException('Migration account privileges are invalid.');
+            }
+        }
+    }
+
     private static function connect(DatabaseConfiguration $configuration, bool $forMigrations): PDO
     {
         try {
@@ -149,6 +242,21 @@ final class Database
         } catch (Throwable) {
             throw new RuntimeException('Database connection or session initialization failed.');
         }
+    }
+
+    private static function fetchSingleString(PDO $connection, string $query): string
+    {
+        $statement = $connection->query($query);
+        if ($statement === false) {
+            throw new RuntimeException('Migration database preflight failed.');
+        }
+
+        $value = $statement->fetchColumn();
+        if (!is_string($value)) {
+            throw new RuntimeException('Migration database preflight failed.');
+        }
+
+        return $value;
     }
 
     /**

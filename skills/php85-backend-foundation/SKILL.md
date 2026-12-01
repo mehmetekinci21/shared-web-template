@@ -132,7 +132,7 @@ When a validation, authorization, conflict, rate-limit, or server error occurs:
 
 ### `CoreSeeder` & `DemoSeeder` Contract
 
-* `CoreSeeder` must be **idempotent**: seed `TR`, `EN`, and `KU` dialects (`ku-kmr`, `ku-zza`, `ku-ckb`) plus manageable languages (`de`, `fr`, `ru`, `es`, `ar`), roles (`viewer`, `author`, `editor`, `moderator`, `admin`, `super_admin`, `system_admin`) and permissions, default `site_settings`, `cms_sidecar`/`navbar`/`footer`/`contact_bar` menu skeletons, placeholder legal/KVKK templates (`is_placeholder = 1`), and initial admin account (`must_change_password = 1` when newly created) without overwriting user/admin customizations.
+* `CoreSeeder` must eventually be **idempotent**: seed `TR`, `EN`, and `KU` dialects (`ku-kmr`, `ku-zza`, `ku-ckb`) plus manageable languages (`de`, `fr`, `ru`, `es`, `ar`), roles (`viewer`, `author`, `editor`, `moderator`, `admin`, `super_admin`, `system_admin`) and permissions, default `site_settings`, `cms_sidecar`/`navbar`/`footer`/`contact_bar` menu skeletons, placeholder legal/KVKK templates (`is_placeholder = 1`), and initial admin account (`must_change_password = 1` when newly created) without overwriting user/admin customizations. This is a target contract, not verified behavior; do not execute the current seed until focused tests prove idempotency and customization preservation and execution is separately approved.
 
 * `DemoSeeder` must tag sample records (`is_demo = 1`) and allow clean removal prior to production go-live.
 
@@ -193,7 +193,7 @@ When a validation, authorization, conflict, rate-limit, or server error occurs:
 | Service / Class | Layer | Responsibilities |
 | :--- | :--- | :--- |
 | `Database` / `Router` / `Request` / `Response` | Core | PDO MySQL 8.4 connection, routing, request parsing, uniform `{ ok, data, meta, error }` JSON envelope, safe error boundary |
-| `MigrationRunner` / `CoreSeeder` / `DemoSeeder` | Database | `GET_LOCK` locked migrations, SHA-256 checksum verification, idempotent `core` seed (`TR`/`EN`/`KU` dialects + dynamic languages, RBAC, settings, menus, legal drafts, admin) & `demo` seed |
+| `MigrationRunner` / `CoreSeeder` / `DemoSeeder` | Database | `GET_LOCK`-locked migrations and SHA-256 checksums; core seed requirements are not verified and execution is deferred pending focused tests/approval; demo seed is opt-in for an approved QA target |
 | `AuthService` / `RbacGuard` | Auth & RBAC | Password hashing, login lockout, password change, role hierarchy & permission checks, privilege escalation guard |
 | `CsrfGuard` / `RateLimiter` / `HtmlSanitizer` / `InputSecurityGuard` | Security | CSRF token verification, rate limiting, allowlist HTML sanitization, form/input validation & active/placement checks |
 | `I18nResolver` / `PageBlockService` / `SearchService` | Content & Search | Locale/dialect & `ltr`/`rtl` resolution, cycle-safe fallback, ordered/scheduled/device-filtered blocks, redirects, multilingual search |

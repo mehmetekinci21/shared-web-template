@@ -42,7 +42,7 @@ Paylaşımlı sunucularda (cPanel, Plesk, DirectAdmin veya özel web kökleri) w
 
 * Build çıktısı `release/<TARGET_PUBLIC_DIR>/` ve `release/private/` olarak ayrı klasörlerde üretilir. Kaynak `public/` içeriği web paketi, kaynak `private/` + `database/` + gizli olmayan `config/` içeriği private pakettir.
 * Paket doğrulama adımı; `public/` içinde gizli anahtar, `.env`, `.git` veya `private` kaynak sızıntısı olup olmadığını tarar, `private/` içinde gerekli dizinlerin ve çalıştırılabilir/okunabilir izinlerin tutarlılığını kontrol eder.
-* Canlı yayına geçişte önce yedek alınır, ardından `private/` (üst dizin) ve `html_public` / `public_html` (web dizini) güncellenir, migrasyonlar ve idempotent `core` seed çalıştırılır ve sürüm/önbellek anahtarları yenilenir.
+* Canlı yayına geçişte önce yedek alınır, ardından `private/` (üst dizin) ve `html_public` / `public_html` (web dizini) güncellenir, yalnız hedefe onaylı migrasyonlar uygulanır ve sürüm/önbellek anahtarları yenilenir. `core` seed, idempotency ve yönetici özelleştirme koruması testlerle kanıtlanıp çalıştırma ayrıca onaylanmadan çalıştırılmaz.
 
 ## 4. Sıfır Bağımlılık Derleme (`esbuild` Binary) ve Sürüm Yönetimi
 

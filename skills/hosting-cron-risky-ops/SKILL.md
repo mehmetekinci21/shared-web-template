@@ -2,7 +2,7 @@
 
 ## 1. Purpose and Architectural Scope
 
-This skill defines the operational, deployment, scheduled-job, caching/versioning, risky data modification, log/error hygiene, and public GitHub repository safety rules for dependency-free **HTML5 + Modern CSS + Vanilla JS ES2026+ (Light DOM Web Components)** web applications, CMS panels, and mobile-first PWAs built on **PHP 8.5 + MySQL 8.4** and deployed to **shared hosting** environments.
+This skill defines the operational, deployment, scheduled-job, caching/versioning, risky data modification, log/error hygiene, and public GitHub repository safety rules for dependency-free **HTML5 + Modern CSS + Vanilla JS ES2026+ (Light DOM Web Components)** web applications, CMS panels, and mobile-first PWAs built on **PHP 8.5 + MySQL 8.4+** and deployed to **shared hosting** environments.
 
 ### Non-Negotiable Constraints
 
@@ -16,7 +16,7 @@ This skill defines the operational, deployment, scheduled-job, caching/versionin
 
 ### Environment & Directory Layout
 
-* **PHP 8.5 & MySQL 8.4 Verification:** Confirm PHP 8.5 runtime availability, required PDO/MySQL/mbstring/intl/fileinfo extensions, and MySQL 8.4 (`utf8mb4` / `utf8mb4_unicode_ci`) compatibility prior to rollout.
+* **PHP 8.5 & MySQL 8.4+ Verification:** Confirm PHP 8.5 runtime availability, required PDO/MySQL/mbstring/intl/fileinfo extensions, and MySQL 8.4+ (`utf8mb4` / `utf8mb4_0900_ai_ci`) compatibility prior to rollout. MariaDB compatibility for this selected collation is not approved without a separate decision.
 
 * **Document Root Isolation:** Expose only public entry points and public static assets (`index.php`, public `assets/`, `manifest.webmanifest`, `sw.js`, public media) under the web root (`public_html` or `public`). Keep configuration, migration SQL files, seed scripts, private uploads, and logs outside or explicitly blocked from direct HTTP access.
 
@@ -28,7 +28,7 @@ This skill defines the operational, deployment, scheduled-job, caching/versionin
 
 2. **Code & Asset Rollout:** Upload application files and versioned frontend assets cleanly without leaving temporary archive/backup zips inside public web directories.
 
-3. **Migrations & Core Seed:** Execute ordered SQL migrations (`0001`..`000N`) under `app_migration_lock` with `checksum_sha256` verification, then run idempotent `core` seed (`core_seed.php`) without overwriting admin customizations.
+3. **Migrations & Seed Gate:** Execute only target-approved ordered SQL migrations under the migration lock with checksum verification. Do not run `core_seed.php` until focused tests prove idempotency and administrator customization preservation and execution is separately approved; do not run `demo_seed.php` by default.
 
 4. **Cache & Version Bump:** Advance asset/manifest/cache version keys so browsers and Service Workers fetch updated scripts, styles, and PWA metadata.
 
@@ -98,7 +98,7 @@ Certain operations carry irreversible data loss, security escalation, compliance
 
 | Module / Standard | Type | Responsibilities |
 | --- | --- | --- |
-| `shared-deploy-checklist` | Deployment Standard | PHP 8.5 + MySQL 8.4 checks, web-root isolation, ordered migrations + core seed, cache bump, health check & rollback |
+| `shared-deploy-checklist` | Deployment Standard | PHP 8.5 + MySQL 8.4 checks, web-root isolation, target-approved migrations, gated seed execution, cache bump, health check & rollback |
 | `cron-job-runner` | Scheduled Task Runner | Single entry point, `flock` concurrency guard, batched execution, scheduled publishing, cleanup & log rotation |
 | `version-cache-manager` | Cache & Versioning | Asset/manifest/SW version keys, cache-first vs. network-first rules, CMS/API/page cache invalidation |
 | `risky-data-guard` | Governance & Security | RBAC/hierarchy checks, explicit confirmation, reason capture, pre-change snapshots & `audit_logs` enforcement |
